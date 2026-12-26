@@ -21,9 +21,10 @@ Calendar is being built one pull request at a time. What is here now:
 - the manifest: its permissions, its one setting, and its two Dashboard pages;
 - the four tables, in one migration;
 - two [decision records](docs/architecture/decisions/README.md): how an event is kept, and how church
-  time and repeats work.
+  time and repeats work;
+- the dates engine, and every route the pages need.
 
-The pages are empty, and there are no routes yet.
+The pages are still empty.
 
 ## What it declares
 
@@ -40,6 +41,27 @@ Each includes the one before.
 | `timezone` | the church's time zone, as an IANA name such as `America/Chicago` |
 
 Its Dashboard pages are **Month**, which Calendar opens on, and **Events**.
+
+## Routes
+
+They sit under the module's own API path, and speak JSON. `src/shared/api.ts` has the shape of every
+request and answer.
+
+| Route | Permission | What it does |
+| --- | --- | --- |
+| `GET /occurrences?from=&to=` | read | every date in a range of up to 62 days, for the month |
+| `GET /events?list=&search=&after=` | read | events coming up, or past ones a page at a time |
+| `GET /events/:eventId?date=` | read | one event, on one of its dates |
+| `GET /drafts`, `POST /drafts` | write | every draft; a new event |
+| `GET`, `PUT`, or `DELETE /drafts/:eventId` | write | open, save, or discard one draft |
+| `POST /drafts/:eventId/restore` | write | undo discarding a draft |
+| `POST /events/:eventId/publish` | publish | publish a draft: for this date, this and following, or all |
+| `POST /events/:eventId/cancel` | publish | cancel dates, or bring them back |
+| `POST /events/:eventId/delete` | publish | delete dates |
+| `POST /events/:eventId/restore` | publish | undo the deletion that was the last change |
+
+Whoever changes something says which `revision` or draft `version` they were looking at. If someone else
+was faster, the answer is 409 with what is there now, and nothing is changed.
 
 ## Commands
 
@@ -59,6 +81,16 @@ pnpm package     # after a commit: the Module Package and its checksum, in build
 
 CI runs exactly these, from a clean checkout, as two checks: `verify` and `package`.
 
+PGlite has one connection, so it cannot show what happens when two people save at once.
+`tests/two-writers.test.ts` does, on a PostgreSQL server. CI always has one; locally, those tests are
+skipped unless you name a server you can create databases on:
+
+```bash
+CALENDAR_TEST_POSTGRES=postgres://postgres@127.0.0.1:5432/postgres pnpm test
+```
+
+Each run makes its own database there and drops it afterwards.
+
 ## Rules the host enforces
 
 The [module development guide](https://github.com/ZayinSoftware/Ekklesia/blob/main/docs/module-development/README.md)
@@ -69,9 +101,8 @@ new module trips over. Ekklesia refuses a package whose files disagree about its
 
 ## What is not here yet
 
-- **An integration job.** The tests run the migration and its constraints in PostgreSQL, but nothing
-  here yet runs Calendar inside Ekklesia, in a browser, or with two people saving at once. Signage's
-  `ci/integration.sh` is the worked example.
+- **An integration job.** The tests run every route against PostgreSQL, but nothing here yet runs
+  Calendar inside Ekklesia, or in a browser. Signage's `ci/integration.sh` is the worked example.
 - **A release workflow.** Signage's `Release Signage` workflow is the worked example.
 
 ## License
