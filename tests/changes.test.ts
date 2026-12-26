@@ -18,6 +18,7 @@ import {
   type Occurrence,
   occurrenceOn,
   occurrencesBetween,
+  repeatFrom,
   type Schedule,
   scheduleOf,
   withChanges,
@@ -335,6 +336,49 @@ describe("all events", () => {
   });
 });
 
+describe("a date that was moved on its own", () => {
+  const onThursday = () => changed(event(), "2027-01-06", { date: "2027-01-07" }, "this");
+
+  it("stays there when the event gets an end, and nothing else moves", () => {
+    const rule = `${WEDNESDAYS};UNTIL=20270120`;
+    const result = change(onThursday(), "2027-01-06", { rule }, "all");
+    expect(dates(occurrencesBetween(result.schedule, FIRST_DATE, "2028-01-01"))).toEqual([
+      "2026-12-30",
+      "2027-01-07",
+      "2027-01-13",
+      "2027-01-20",
+    ]);
+    expect(result).toMatchObject({ date: "2027-01-06", lost: [] });
+  });
+
+  it("starts the new repeat that was picked for it there", () => {
+    const rule = "FREQ=WEEKLY;BYDAY=TH;WKST=SU;COUNT=2";
+    const result = change(onThursday(), "2027-01-06", { rule }, "following");
+    expect(dates(occurrencesBetween(result.schedule, FIRST_DATE, "2028-01-01"))).toEqual([
+      "2026-12-30",
+      "2027-01-07",
+      "2027-01-14",
+    ]);
+    expect(result.date).toBe("2027-01-07");
+  });
+
+  it("can take a repeat that only fits where it was moved from", () => {
+    const rule = "FREQ=WEEKLY;INTERVAL=2;BYDAY=WE;WKST=SU;COUNT=3";
+    const { schedule } = change(onThursday(), "2027-01-06", { rule }, "following");
+    expect(dates(occurrencesBetween(schedule, FIRST_DATE, "2028-01-01"))).toEqual([
+      "2026-12-30",
+      "2027-01-07",
+      "2027-01-20",
+      "2027-02-03",
+    ]);
+  });
+
+  it("refuses an end before it", () => {
+    const rule = `${WEDNESDAYS};UNTIL=20270105`;
+    expect(applyChanges(onThursday(), "2027-01-06", { rule }, "all")).toEqual({ refused: true });
+  });
+});
+
 describe("what the editor shows", () => {
   it("shows the end of the whole event, not of the stretch the date is in", () => {
     const until = event({ rule: `${WEDNESDAYS};UNTIL=20270604` });
@@ -617,12 +661,21 @@ describe("random changes", () => {
           throw new Error("A live date shows nothing.");
         }
         const newDate = addDays(date, whole(-6, 10));
-        const changes: EventChanges = chance(0.6)
+        if (chance(0.3)) {
+          schedule = changed(schedule, date, { date: newDate }, "this");
+          continue;
+        }
+        // Whatever was done to it before, a date can be changed in every other way.
+        expect({ repeat: repeatFrom(shown, date, shown), seed }).not.toEqual({ seed });
+        const rules = [...RULES.slice(0, 3), "FREQ=DAILY;COUNT=4", null];
+        const changes: EventChanges = chance(0.5)
           ? { date: newDate }
-          : { date: "2027-01-13", rule: pick([...RULES.slice(0, 3), "FREQ=DAILY;COUNT=4", null]) };
+          : chance(0.5)
+            ? { date: "2027-01-13", rule: pick(rules) }
+            : { rule: shown.rule && `${shown.rule.replace(/;UNTIL=.*/u, "")};UNTIL=20270820` };
         const next = withChanges(shown, date, changes);
-        const end = next.rule === null ? next.date : lastDateOf(readRule(next.rule), next.date);
-        if (end === undefined) {
+        const repeat = repeatFrom(shown, date, next);
+        if (repeat === undefined) {
           continue;
         }
         const result = applyChanges(schedule, date, changes, scope);
@@ -630,13 +683,14 @@ describe("random changes", () => {
           continue;
         }
         expectSound(result.schedule);
-        const after = fieldsOn(result.schedule, next.date);
+        expect(result.date).toBe(repeat.from);
+        const after = fieldsOn(result.schedule, result.date);
         expect({ ...after, rule: null, seed }).toEqual({ ...next, rule: null, seed });
         expect(
           result.schedule.parts.filter((part) => part.deletedIn === null).at(-1)?.lastDate,
-        ).toBe(end);
+        ).toBe(repeat.last);
         if (scope === "following") {
-          const until = next.date < date ? next.date : date;
+          const until = result.date < date ? result.date : date;
           const earlier = (from: Schedule) =>
             occurrencesBetween(from, FIRST_DATE, "2028-01-01").filter(
               (occurrence) => occurrence.originalDate < until,

@@ -4,7 +4,9 @@ import {
   datesFrom,
   first,
   formatRule,
+  lastDateOf,
   moveRule,
+  parseRule,
   type RuleEnd,
   readRule,
 } from "./rule.js";
@@ -358,6 +360,40 @@ export function withChanges(
     ...next,
     rule: formatRule(moveRule(readRule(fields.rule), originalDate, changes.date)),
   };
+}
+
+const withoutEnd = (rule: string): string => rule.replace(/;(?:UNTIL|COUNT)=\d+$/u, "");
+
+/**
+ * The date a repeat is counted from once `next` replaces what `originalDate` shows, and the last date it
+ * then has. `undefined` when it has no such date, or `next` has no rule Calendar knows.
+ *
+ * That is the date on screen, unless that date was moved on its own: a Wednesday held on a Thursday is
+ * not one of its repeat's dates. While it stays there, the repeat goes on counting from the Wednesday.
+ */
+export function repeatFrom(
+  shown: EventFields,
+  originalDate: IsoDate,
+  next: EventFields,
+): { readonly from: IsoDate; readonly last: IsoDate | null } | undefined {
+  if (next.rule === null) {
+    return { from: next.date, last: next.date };
+  }
+  const rule = parseRule(next.rule);
+  if (rule === undefined) {
+    return undefined;
+  }
+  const stays = next.date === shown.date;
+  const samePattern = shown.rule !== null && withoutEnd(shown.rule) === withoutEnd(next.rule);
+  // A new pattern was picked for the date on screen, so it starts there when it can.
+  const dates = stays ? [next.date, originalDate] : [next.date];
+  for (const from of stays && samePattern ? [originalDate] : dates) {
+    const last = lastDateOf(rule, from);
+    if (last !== undefined) {
+      return { from, last };
+    }
+  }
+  return undefined;
 }
 
 /** A whole event made from one set of fields, as publishing a new event makes it. */

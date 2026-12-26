@@ -10,6 +10,7 @@ import {
   partDatesFrom,
   partHasDate,
   partOn,
+  repeatFrom,
   type Schedule,
   sameTime,
   withChanges,
@@ -19,7 +20,6 @@ import {
   datesFrom,
   first,
   formatRule,
-  lastDateOf,
   type Rule,
   type RuleEnd,
   readRule,
@@ -33,6 +33,8 @@ import {
 export type Applied =
   | {
       readonly schedule: Schedule;
+      /** The original date of the one that was open, which may have a new one now. */
+      readonly date: IsoDate;
       /** Dates changed, cancelled, or deleted on their own that the new schedule no longer has. */
       readonly lost: readonly IsoDate[];
     }
@@ -242,7 +244,7 @@ export function applyChanges(
       ...(time === undefined ? {} : { time: sameTime(time, part.time) ? null : time }),
       ...(newDate === undefined ? {} : { date: newDate === date ? null : newDate }),
     };
-    return { lost: [], schedule: changeOneDate(schedule, date, change) };
+    return { date, lost: [], schedule: changeOneDate(schedule, date, change) };
   }
 
   const { chosen, others } = chosenParts(schedule, date, scope);
@@ -257,6 +259,7 @@ export function applyChanges(
 
   if (newDate === undefined && newRule === undefined) {
     return {
+      date,
       lost: [],
       schedule: tidy([...others, ...detailed], [...otherDates, { ...opened, originalDate: date }]),
     };
@@ -267,22 +270,23 @@ export function applyChanges(
     // One date with no pattern of its own cannot say where the others should go.
     return { refused: true };
   }
+  const repeat = repeatFrom(shown, date, next);
+  const from = repeat?.from ?? next.date;
   const lastKept = others.filter((other) => other.deletedIn === null).at(-1)?.lastDate ?? null;
-  if (lastKept !== null && next.date <= lastKept) {
+  if (lastKept !== null && from <= lastKept) {
     return { tooEarly: lastKept };
   }
-  const rule = next.rule === null ? null : readRule(next.rule);
-  // A number of times is counted from the date on screen.
-  const last = rule === null ? next.date : lastDateOf(rule, next.date);
-  if (last === undefined) {
+  if (repeat === undefined) {
     return { refused: true };
   }
+  // A number of times is counted from there too.
+  const { last } = repeat;
   const moved =
-    rule === null
+    next.rule === null
       ? detailed
           .filter((each) => partHasDate(each, date))
-          .map((each) => ({ ...each, lastDate: next.date, rule: null, startDate: next.date }))
-      : reschedule(detailed, date, next.date, rule, last, newRule !== undefined);
+          .map((each) => ({ ...each, lastDate: from, rule: null, startDate: from }))
+      : reschedule(detailed, date, from, readRule(next.rule), last, newRule !== undefined);
 
   const result = { dates: [], parts: [...others, ...moved] };
   const lost: IsoDate[] = [];
@@ -290,19 +294,21 @@ export function applyChanges(
     const { deletedIn, originalDate } = other;
     const had = partOn(schedule, originalDate) !== undefined;
     const has = partOn(result, originalDate) !== undefined;
-    if (originalDate !== next.date && had === has) {
+    if (originalDate !== from && had === has) {
       return true;
     }
     // Nothing is lost when a deleted date stays gone, or when the opened date takes its place.
-    const staysGone = originalDate === next.date || (last !== null && originalDate > last);
+    const staysGone = originalDate === from || (last !== null && originalDate > last);
     if (had && (deletedIn === null || !staysGone)) {
       lost.push(originalDate);
     }
     return false;
   });
+  const movedAlone = from === next.date ? null : opened.date;
   return {
+    date: from,
     lost: lost.sort(),
-    schedule: tidy(result.parts, [...kept, { ...opened, date: null, originalDate: next.date }]),
+    schedule: tidy(result.parts, [...kept, { ...opened, date: movedAlone, originalDate: from }]),
   };
 }
 

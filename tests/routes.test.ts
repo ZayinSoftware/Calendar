@@ -288,6 +288,19 @@ describe("changing a published event", () => {
     });
   });
 
+  it("can change a date that was moved on its own, alone or with the others", async () => {
+    const { id } = await published();
+    await publish((await change(id, "2027-01-06", { date: "2027-01-07" })).body, { scope: "this" });
+
+    // It is a Thursday now, and the event still repeats on Wednesday.
+    const { body: elsewhere, status } = await change(id, "2027-01-06", { place: "Gym" });
+    expect(status).toBe(200);
+    expect(await publish(elsewhere, { scope: "all" })).toMatchObject({
+      body: { event: { fields: { date: "2027-01-07", place: "Gym" }, originalDate: "2027-01-06" } },
+      status: 200,
+    });
+  });
+
   it("says which date is in the way when later ones move too early", async () => {
     const { id } = await published();
     const { body } = await change(id, "2027-01-13", { date: "2027-01-05" });
