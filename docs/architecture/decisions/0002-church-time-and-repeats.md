@@ -44,9 +44,18 @@ year when the clocks change. Phones and other calendars have to agree with Calen
 6. **Odd cases follow RFC 5545.** A date that does not exist is skipped: the 31st in a short month, 29
    February outside a leap year, a fifth Friday a month does not have. A clock time that the spring
    change skips uses the offset from before the change, and one that happens twice means the first.
-7. **Dates are worked out when they are read**, for at most 62 days in one request. An event that never
+7. **An event ends at its end time on the clock**, found the way point 6 finds a start, with one
+   exception. When its start is a time the spring change skips, it keeps its length from where it really
+   starts: 2:30 to 3:00 AM that night runs from 3:30 to 4:00. So an event with a length always ends after
+   it starts.
+   - An event that runs across a change takes an hour more or less than on other nights. 11 PM to 4 AM is
+     four hours when the clocks go forward, and still ends at 4 AM.
+   - An all-day event runs from midnight on its first day to midnight after its last.
+   - Which days an event touches comes from its dates and clock times alone, never from exact moments.
+   - One function gives an event's exact start and end, and everything that needs either uses it.
+8. **Dates are worked out when they are read**, for at most 62 days in one request. An event that never
    ends costs no more than one that does.
-8. **The date engine is Calendar's own.** `rrule` was last published in 2023, and `rrule-temporal` needs
+9. **The date engine is Calendar's own.** `rrule` was last published in 2023, and `rrule-temporal` needs
    JavaScript's `Temporal`, which the platform's Node.js does not include. Tests compare the engine with
    `rrule-temporal` over many generated rules, so its answers are checked against someone else's.
 
@@ -55,5 +64,8 @@ year when the clocks change. Phones and other calendars have to agree with Calen
 - Changing the time zone setting moves no event. Every event keeps its clock time.
 - A calendar link will need the time zone beside each time, and `UNTIL` written as a moment for a timed
   event. The rest of a stored rule is already iCalendar's.
+- iCalendar gives every date of a repeating event with an end time the same exact length
+  ([RFC 5545](https://www.rfc-editor.org/rfc/rfc5545) §3.8.5.3). The few dates that run across a clock
+  change will need entries of their own in a calendar link, with the start and end point 7 gives them.
 - An event that starts at a skipped or repeated clock time has a defined moment, and shows the clock
   time that was typed.

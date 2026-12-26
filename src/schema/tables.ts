@@ -11,6 +11,7 @@ import {
   text,
   time,
   timestamp,
+  unique,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -67,7 +68,8 @@ export const events = moduleTable(
   ],
 );
 
-/** A stretch of an event's dates with one schedule and one set of details. */
+/** A stretch of an event's dates with one schedule and one set of details. Parts that are not deleted
+ * never overlap; whatever writes them checks that under the event's lock (ADR 0001). */
 export const eventParts = moduleTable(
   "event_parts",
   {
@@ -93,7 +95,11 @@ export const eventParts = moduleTable(
     deletedIn: integer("deleted_in"),
   },
   (table) => [
-    primaryKey({ name: "calendar_event_parts_pk", columns: [table.eventId, table.startDate] }),
+    // Live parts have no `deleted_in`, so no two of them start on one date. A deleted part keeps its row
+    // beside a later one.
+    unique("calendar_event_parts_key")
+      .on(table.eventId, table.startDate, table.deletedIn)
+      .nullsNotDistinct(),
     check("calendar_event_parts_dates_check", sql`${table.lastDate} >= ${table.startDate}`),
     check(
       "calendar_event_parts_rule_check",

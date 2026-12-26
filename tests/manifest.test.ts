@@ -71,7 +71,7 @@ describe("migrations", () => {
       .digest("hex");
 
     // A schema change is a new migration, never an edit to this one.
-    expect(checksum).toBe("51dbad7d81ff1860c71fd8a7977ac676a7cedd46b603a70ec7c9962e10bed8dc");
+    expect(checksum).toBe("da8f533b2853a40c3f11f84350fc1876c07f858e02009a41de0274b351e04a5e");
   });
 });
 

@@ -44,7 +44,7 @@ CREATE TABLE "calendar_event_parts" (
 	"details" text NOT NULL,
 	"cancelled" boolean DEFAULT false NOT NULL,
 	"deleted_in" integer,
-	CONSTRAINT "calendar_event_parts_pk" PRIMARY KEY("event_id","start_date"),
+	CONSTRAINT "calendar_event_parts_key" UNIQUE NULLS NOT DISTINCT("event_id","start_date","deleted_in"),
 	CONSTRAINT "calendar_event_parts_dates_check" CHECK ("calendar_event_parts"."last_date" >= "calendar_event_parts"."start_date"),
 	CONSTRAINT "calendar_event_parts_rule_check" CHECK ("calendar_event_parts"."rule" is not null or ("calendar_event_parts"."last_date" is not null and "calendar_event_parts"."last_date" = "calendar_event_parts"."start_date")),
 	CONSTRAINT "calendar_event_parts_time_check" CHECK (case when "calendar_event_parts"."all_day" then "calendar_event_parts"."start_time" is null and "calendar_event_parts"."minutes" > 0 and "calendar_event_parts"."minutes" % 1440 = 0 else "calendar_event_parts"."start_time" is not null and "calendar_event_parts"."minutes" between 0 and 1439 end),

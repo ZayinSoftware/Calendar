@@ -52,6 +52,12 @@ const youthNight = (eventId: string) => ({
   visibility: "public",
 });
 
+it("runs on the PostgreSQL that Ekklesia runs", async () => {
+  expect(await database.sql("show server_version_num")).toEqual([
+    { server_version_num: expect.stringMatching(/^18/u) },
+  ]);
+});
+
 describe("events", () => {
   it("keeps an event with its parts, single dates, and draft", async () => {
     const id = await publishedEvent();
@@ -111,12 +117,25 @@ describe("parts", () => {
     ).rejects.toMatchObject(CHECK_VIOLATION);
   });
 
-  it("refuses two parts of one event that start on one date", async () => {
+  it("refuses two live parts of one event that start on one date", async () => {
     const id = await publishedEvent();
     await insert("calendar_event_parts", youthNight(id));
     await expect(insert("calendar_event_parts", youthNight(id))).rejects.toMatchObject(
       UNIQUE_VIOLATION,
     );
+  });
+
+  it("keeps deleted parts beside a later one that starts on the same date", async () => {
+    const id = await publishedEvent();
+    for (const deletedIn of [3, 5, null]) {
+      await insert("calendar_event_parts", { ...youthNight(id), deleted_in: deletedIn });
+    }
+    expect(
+      await database.sql(
+        "select deleted_in from calendar_event_parts where event_id = $1 order by deleted_in",
+        [id],
+      ),
+    ).toEqual([{ deleted_in: 3 }, { deleted_in: 5 }, { deleted_in: null }]);
   });
 });
 

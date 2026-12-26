@@ -1,5 +1,5 @@
 {
-  "id": "9d48c938-eacc-4cc7-a146-e8e562996ac3",
+  "id": "5680885b-9724-4c1d-a3a5-44c3ea452245",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -296,13 +296,14 @@
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {
-        "calendar_event_parts_pk": {
-          "name": "calendar_event_parts_pk",
-          "columns": ["event_id", "start_date"]
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "calendar_event_parts_key": {
+          "name": "calendar_event_parts_key",
+          "nullsNotDistinct": true,
+          "columns": ["event_id", "start_date", "deleted_in"]
         }
       },
-      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
         "calendar_event_parts_dates_check": {

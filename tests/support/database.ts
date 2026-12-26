@@ -11,7 +11,8 @@ import { PGlite, type Transaction } from "@electric-sql/pglite";
 
 /**
  * A real PostgreSQL for this module's tests: PGlite, PostgreSQL compiled to run inside Node, with no
- * server and no Docker. Each database is empty, in memory, and has this module's own migrations.
+ * server and no Docker. Each database is empty, in memory, and has this module's own migrations. PGlite
+ * 0.5 is PostgreSQL 18, which Ekklesia runs; 0.6 is PostgreSQL 19.
  *
  * `executor` speaks the Module Database ABI v1 as Core's does: every parameter and every value travels
  * as PostgreSQL's text, so dates, times, and JSON arrive as text and Drizzle decodes them. It runs one

@@ -44,15 +44,34 @@ Two shapes were rejected:
    is ever overwritten, and nobody publishes something they have not seen.
 6. **An event has a revision, raised by every published change.** Publishing names the revision on the
    publisher's screen, and is refused with the newer event when it has moved.
-7. **Cancel and delete are different.** A cancelled date stays on the calendar, crossed out. A deleted
-   one is gone from it, but its rows stay, marked with the revision that deleted them, so Undo restores
-   exactly what that deletion removed. Nothing is purged until Ekklesia decides how long a deleted
-   resource stays recoverable (DESIGN §27).
-8. **Three permissions, each including the one before.** `calendar.events.read` sees published events.
+7. **A schedule is only ever written under the event's lock.** Publishing, cancelling, deleting, and
+   restoring each run in one transaction, which:
+   1. locks the event's row;
+   2. reads the event, its parts, and its single dates after it has the lock, never before;
+   3. refuses the change if the event is not at the revision the person saw;
+   4. works out the new parts, and refuses to write any two that overlap and are not deleted;
+   5. writes the parts, the single dates, the first and last day they touch, and the next revision.
+
+   Two people who change one event therefore take turns, and the second is refused. The table itself
+   refuses two parts that start on the same date. It cannot refuse every overlap: PostgreSQL would need
+   the `btree_gist` extension for that, and adding one to the shared database is not a module's
+   decision.
+8. **Cancel and delete are different.** A cancelled date stays on the calendar, crossed out. A deleted
+   one is gone from it, but its row stays, marked with the revision that deleted it.
+   - Undo restores exactly what one deletion removed, and only while that deletion is the last thing that
+     happened to the event. So it never meets a part that was made since.
+   - A part is named by its event, its first date, and the revision that deleted it, if one did. A
+     deleted part therefore never stands in the way of a later part on the same date, and none replaces
+     it.
+   - A single date has one row. When a new schedule no longer has that date, or moves the open date onto
+     it, that row goes, deleted or not.
+   - Events and parts are not purged until Ekklesia decides how long a deleted resource stays recoverable
+     (DESIGN §27).
+9. **Three permissions, each including the one before.** `calendar.events.read` sees published events.
    `calendar.events.write` also sees and changes drafts, including a draft of changes to a published
    event. `calendar.events.publish` also publishes, and cancels, deletes, or restores published events.
    Drafts have their own routes behind `write`, so a reader's browser never receives one.
-9. **No event records who changed it.** Modules cannot write to the platform's security audit yet, and
+10. **No event records who changed it.** Modules cannot write to the platform's security audit yet, and
    Calendar stores no account identifiers of its own in the meantime.
 
 ## Consequences
@@ -61,5 +80,7 @@ Two shapes were rejected:
   ([0002](0002-church-time-and-repeats.md)). Nothing is generated ahead.
 - An event split many times has many parts. That is the honest record of what happened, and it maps to
   one iCalendar entry per part when Calendar gets a calendar link.
+- Whatever changes a schedule is tested with two writers at once, against a PostgreSQL that really runs
+  two transactions.
 - Two people cannot edit the same draft at once without the second one being told. Combining their edits
   is Ekklesia's open design work, not something to invent here.

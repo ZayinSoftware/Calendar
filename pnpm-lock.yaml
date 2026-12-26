@@ -16,7 +16,7 @@ importers:
         version: 0.2.12
       '@ekklesia/module-database':
         specifier: ^0.2.12
-        version: 0.2.12(drizzle-orm@0.45.2(@electric-sql/pglite@0.6.4))
+        version: 0.2.12(drizzle-orm@0.45.2(@electric-sql/pglite@0.5.17))
       '@ekklesia/module-sdk':
         specifier: ^0.2.12
         version: 0.2.12
@@ -28,7 +28,7 @@ importers:
         version: 0.2.12(react@19.2.8)
       drizzle-orm:
         specifier: 0.45.2
-        version: 0.45.2(@electric-sql/pglite@0.6.4)
+        version: 0.45.2(@electric-sql/pglite@0.5.17)
       react:
         specifier: 19.2.8
         version: 19.2.8
@@ -49,8 +49,8 @@ importers:
         specifier: ^0.2.12
         version: 0.2.12
       '@electric-sql/pglite':
-        specifier: 0.6.4
-        version: 0.6.4
+        specifier: 0.5.17
+        version: 0.5.17
       '@types/node':
         specifier: 24.13.3
         version: 24.13.3
@@ -171,8 +171,8 @@ packages:
     peerDependencies:
       react: ^19.2.0
 
-  '@electric-sql/pglite@0.6.4':
-    resolution: {integrity: sha512-iRuBmkwJ0/vjJ9YQDJC1kk5s1eZI+hiNE9bvLXF7FaO0nvLyYc31l4sek+oDmBkBYz8rJp/XK6gg3SnTdNs0vQ==}
+  '@electric-sql/pglite@0.5.17':
+    resolution: {integrity: sha512-8SvKjiUjaU+0O0dbxjOfN+jXz14TEqDWbwDkYOW1aQ11y/ph2JvFVI27ABBo5nfw+ZfSqy4hKCNlbnbB1TDE+g==}
 
   '@esbuild-kit/core-utils@3.3.2':
     resolution: {integrity: sha512-sPRAnw9CdSsRmEtnsl2WXWdyquogVpB3yZ3dgwJfe8zrOzTsV7cJvmwrKVa+0ma5BoiGJ+BoqkMvawbayKUsqQ==}
@@ -1424,11 +1424,11 @@ snapshots:
 
   '@ekklesia/design-tokens@0.2.12': {}
 
-  '@ekklesia/module-database@0.2.12(drizzle-orm@0.45.2(@electric-sql/pglite@0.6.4))':
+  '@ekklesia/module-database@0.2.12(drizzle-orm@0.45.2(@electric-sql/pglite@0.5.17))':
     dependencies:
       '@ekklesia/contracts': 0.2.12
     optionalDependencies:
-      drizzle-orm: 0.45.2(@electric-sql/pglite@0.6.4)
+      drizzle-orm: 0.45.2(@electric-sql/pglite@0.5.17)
 
   '@ekklesia/module-pack@0.2.12':
     dependencies:
@@ -1455,7 +1455,7 @@ snapshots:
       '@ekklesia/design-tokens': 0.2.12
       react: 19.2.8
 
-  '@electric-sql/pglite@0.6.4': {}
+  '@electric-sql/pglite@0.5.17': {}
 
   '@esbuild-kit/core-utils@3.3.2':
     dependencies:
@@ -1901,9 +1901,9 @@ snapshots:
       esbuild: 0.25.12
       tsx: 4.23.15
 
-  drizzle-orm@0.45.2(@electric-sql/pglite@0.6.4):
+  drizzle-orm@0.45.2(@electric-sql/pglite@0.5.17):
     optionalDependencies:
-      '@electric-sql/pglite': 0.6.4
+      '@electric-sql/pglite': 0.5.17
 
   es-module-lexer@2.3.2: {}
 
