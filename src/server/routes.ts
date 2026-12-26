@@ -12,6 +12,7 @@ import type {
   OccurrencesAnswer,
   PublishDraft,
   SaveDraft,
+  ShownOccurrence,
 } from "../shared/api.js";
 import type { IsoDate } from "../shared/dates.js";
 import {
@@ -32,6 +33,7 @@ import {
   scheduleOf,
   withChanges,
 } from "../shared/event.js";
+import { monthOf, rangeOf } from "../shared/month.js";
 import { applyChanges, deleteDates, restoreDates, setCancelled } from "./changes.js";
 import { type ChurchClock, churchClock } from "./clock.js";
 import { CalendarError } from "./errors.js";
@@ -109,8 +111,12 @@ const eventIdOf = (context: Context): string => {
 };
 
 /** Descriptions can be long, and only an open event shows one. */
-function withoutDetails({ details: _, ...occurrence }: Occurrence): Omit<Occurrence, "details"> {
-  return occurrence;
+function shown(event: StoredEvent, { details: _, ...occurrence }: Occurrence): ShownOccurrence {
+  return {
+    ...occurrence,
+    eventId: event.id,
+    rule: fieldsOn(event.schedule, occurrence.originalDate)?.rule ?? null,
+  };
 }
 
 /** An event as it looks from `date`, or from the nearest date it still has. */
@@ -150,8 +156,8 @@ function viewDraft(event: StoredEvent, date: IsoDate): DraftAnswer {
 }
 
 /** Leaves out changes that change nothing, so a draft holds only what is different. */
-function realChanges(shown: EventAnswer, changes: EventChanges): EventChanges {
-  const { fields, originalDate } = shown;
+function realChanges(event: EventAnswer, changes: EventChanges): EventChanges {
+  const { fields, originalDate } = event;
   const { date, details, name, place, rule, time, visibility } = changes;
   const moved: EventChanges = date === undefined || date === fields.date ? {} : { date };
   return {
@@ -179,30 +185,22 @@ function trimmed(changes: EventChanges): EventChanges {
 
 async function readOccurrences(request: Request, context: Context): Promise<OccurrencesAnswer> {
   const query = readQuery(request, ["from", "to"]);
-  const from = readQueryDate(query.from, "from");
-  const to = readQueryDate(query.to, "to");
+  const clock = clockOf(context);
+  const { from, to } =
+    query.from === undefined && query.to === undefined
+      ? rangeOf(monthOf(clock.today))
+      : { from: readQueryDate(query.from, "from"), to: readQueryDate(query.to, "to") };
   if (to < from || daysBetween(from, to) >= MAX_DAYS) {
     throw new CalendarError("CALENDAR_INVALID_REQUEST", { field: "to" });
   }
   const events = await loadBetween(databaseOf(context), from, to);
   return {
-    church: churchOf(clockOf(context)),
+    church: churchOf(clock),
     occurrences: events
-      .flatMap(({ id, schedule }) =>
-        occurrencesBetween(schedule, from, to).map((occurrence) => ({
-          ...withoutDetails(occurrence),
-          eventId: id,
-        })),
+      .flatMap((event) =>
+        occurrencesBetween(event.schedule, from, to).map((occurrence) => shown(event, occurrence)),
       )
       .sort(compareOccurrences),
-  };
-}
-
-function summary(event: StoredEvent, occurrence: Occurrence): EventsAnswer["events"][number] {
-  return {
-    id: event.id,
-    occurrence: withoutDetails(occurrence),
-    rule: fieldsOn(event.schedule, occurrence.originalDate)?.rule ?? null,
   };
 }
 
@@ -224,7 +222,7 @@ async function readEvents(request: Request, context: Context): Promise<EventsAns
       .sort((a, b) => compareOccurrences(a.occurrence, b.occurrence));
     return {
       church,
-      events: events.map(({ event, occurrence }) => summary(event, occurrence)),
+      events: events.map(({ event, occurrence }) => shown(event, occurrence)),
       next: null,
     };
   }
@@ -244,7 +242,7 @@ async function readEvents(request: Request, context: Context): Promise<EventsAns
     events: page.flatMap((event) => {
       // Something that ends later today is still coming up.
       const occurrence = upcoming(event) === undefined ? lastOccurrence(event.schedule) : undefined;
-      return occurrence === undefined ? [] : [summary(event, occurrence)];
+      return occurrence === undefined ? [] : [shown(event, occurrence)];
     }),
     next: found.length > PAGE && last !== undefined ? `${last.lastDay}_${last.id}` : null,
   };

@@ -9,25 +9,26 @@ export interface Church {
   readonly timezoneKnown: boolean;
 }
 
-/** `GET occurrences?from=&to=`: the published events that touch those days, at most 62 of them. */
+/** An event on one date, as a list or the month shows it. */
+export interface ShownOccurrence extends Omit<Occurrence, "details"> {
+  readonly eventId: string;
+  readonly rule: string | null;
+}
+
+/** `GET occurrences?from=&to=`: the published events that touch those days, at most 62 of them. Without
+ * a range, the days are the weeks of the month it is now at the church. */
 export interface OccurrencesAnswer {
   readonly church: Church;
-  readonly occurrences: readonly (Omit<Occurrence, "details"> & { readonly eventId: string })[];
+  readonly occurrences: readonly ShownOccurrence[];
 }
 
 /** `GET events?list=upcoming|past&search=&after=` */
 export interface EventsAnswer {
   readonly church: Church;
-  readonly events: readonly EventSummary[];
+  /** Each event once: on its next date, or for a past event its last. */
+  readonly events: readonly ShownOccurrence[];
   /** What to ask for `after` this page of past events, when there are more. */
   readonly next: string | null;
-}
-
-export interface EventSummary {
-  readonly id: string;
-  /** Its next date, or for a past event its last. */
-  readonly occurrence: Omit<Occurrence, "details">;
-  readonly rule: string | null;
 }
 
 /** `GET events/:id?date=`: a published event, seen from the date asked for or the nearest it has. */

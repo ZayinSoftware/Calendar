@@ -2,11 +2,513 @@
  * Calendar's own stylesheet. The build compiles it into the browser artifact as text, and the host
  * installs it in the artifact's isolated root, so these selectors reach nothing else.
  *
- * Colours, spacing, and type come from the shared design tokens. Never declare an `--ekklesia-*`
+ * Colours, type, and corners come from the shared design tokens. Never declare an `--ekklesia-*`
  * property here: the build refuses it.
  */
 
 .calendar-page {
   display: grid;
-  gap: var(--ekklesia-spacing-lg);
+  gap: 1.25rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.calendar-page *,
+.calendar-page *::before {
+  box-sizing: border-box;
+}
+
+.calendar-page :is(h1, h2, p, ul, ol) {
+  margin: 0;
+  padding: 0;
+}
+
+.calendar-page :is(ul, ol) {
+  list-style: none;
+}
+
+/* The month's name, the way to the next one, and Today. */
+
+.calendar-head {
+  align-items: center;
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+}
+
+.calendar-head__month {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+}
+
+.calendar-head h1 {
+  font-size: var(--ekklesia-typography-size-heading-1);
+  font-weight: var(--ekklesia-typography-weight-bold);
+  line-height: var(--ekklesia-typography-line-height-tight);
+}
+
+.calendar-head__steps {
+  display: flex;
+}
+
+/* The month where there is room for it. */
+
+.calendar-frame {
+  container-type: inline-size;
+  position: relative;
+}
+
+.calendar-month {
+  background: var(--ekklesia-background-surface);
+  border: 1px solid var(--ekklesia-border-base);
+  border-radius: var(--ekklesia-radius-lg);
+  border-spacing: 0;
+  box-shadow: var(--ekklesia-shadow-sm);
+  inline-size: 100%;
+  table-layout: fixed;
+}
+
+.calendar-month th {
+  color: var(--ekklesia-text-secondary);
+  font-size: var(--ekklesia-typography-size-sm);
+  font-weight: var(--ekklesia-typography-weight-medium);
+  padding: 0.625rem 0.75rem;
+  text-align: start;
+}
+
+.calendar-day {
+  --calendar-day-inset: 0.35rem;
+  /* A table cell's height is its least height: a busy day makes its week taller. */
+  block-size: 9.3rem;
+  border-block-start: 1px solid var(--ekklesia-border-divider);
+  border-inline-start: 1px solid var(--ekklesia-border-divider);
+  padding: 0.4rem var(--calendar-day-inset) 0.5rem;
+  vertical-align: top;
+}
+
+.calendar-day:first-child {
+  border-inline-start-color: transparent;
+}
+
+.calendar-day__number {
+  align-items: center;
+  block-size: 1.75rem;
+  border-radius: var(--ekklesia-radius-pill);
+  display: inline-flex;
+  font-size: var(--ekklesia-typography-size-sm);
+  font-weight: var(--ekklesia-typography-weight-medium);
+  justify-content: center;
+  min-inline-size: 1.75rem;
+  padding-inline: 0.375rem;
+}
+
+.calendar-day--outside .calendar-day__number {
+  color: var(--ekklesia-text-muted);
+}
+
+.calendar-day--today .calendar-day__number {
+  background: var(--ekklesia-accent-strong);
+  color: var(--ekklesia-accent-foreground);
+}
+
+.calendar-day__events {
+  display: grid;
+  gap: 0.25rem;
+  grid-auto-rows: 1.6rem;
+  grid-template-columns: minmax(0, 1fr);
+  margin-block-start: 0.25rem;
+}
+
+/* An event of several days is one bar, drawn from its first day over the ones after it. */
+.calendar-day__event {
+  --calendar-days: 1;
+  inline-size: calc(
+    var(--calendar-days) *
+    100% +
+    (var(--calendar-days) - 1) *
+    (2 * var(--calendar-day-inset) + 1px)
+  );
+}
+
+.calendar-day__event--2 {
+  --calendar-days: 2;
+}
+
+.calendar-day__event--3 {
+  --calendar-days: 3;
+}
+
+.calendar-day__event--4 {
+  --calendar-days: 4;
+}
+
+.calendar-day__event--5 {
+  --calendar-days: 5;
+}
+
+.calendar-day__event--6 {
+  --calendar-days: 6;
+}
+
+.calendar-day__event--7 {
+  --calendar-days: 7;
+}
+
+.calendar-chip {
+  align-items: center;
+  background: var(--ekklesia-accent-subtle);
+  block-size: 100%;
+  border: 1px solid transparent;
+  border-radius: var(--ekklesia-radius-sm);
+  color: var(--ekklesia-state-selected-foreground);
+  cursor: pointer;
+  display: flex;
+  font-size: 0.8125rem;
+  gap: 0.3rem;
+  inline-size: 100%;
+  line-height: 1.25;
+  padding: 0 0.4rem;
+  text-align: start;
+}
+
+.calendar-chip:hover,
+.calendar-chip[aria-expanded="true"] {
+  border-color: currentcolor;
+}
+
+.calendar-chip__icon {
+  flex: none;
+}
+
+.calendar-chip__time {
+  flex: none;
+  font-size: 0.75rem;
+}
+
+/* Beside a tablet's sidebar there is room for the time or the name. The time is still read out. */
+@container (max-width: 56rem) {
+  .calendar-chip__time {
+    clip-path: inset(50%);
+    position: absolute;
+  }
+}
+
+.calendar-chip__name {
+  flex: 1;
+  font-weight: var(--ekklesia-typography-weight-medium);
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.calendar-chip--internal {
+  background: var(--ekklesia-background-inset);
+  color: var(--ekklesia-text-secondary);
+}
+
+.calendar-chip--draft {
+  background: transparent;
+  border: 1px dashed var(--ekklesia-border-control);
+  color: var(--ekklesia-text-secondary);
+}
+
+.calendar-chip--cancelled {
+  background: transparent;
+  color: var(--ekklesia-text-muted);
+  text-decoration: line-through;
+}
+
+.calendar-chip--continued {
+  border-end-start-radius: 0;
+  border-start-start-radius: 0;
+}
+
+.calendar-chip--continues {
+  border-end-end-radius: 0;
+  border-start-end-radius: 0;
+}
+
+/* An event's details, beside it. */
+
+.calendar-card {
+  background: var(--ekklesia-background-raised);
+  border: 1px solid var(--ekklesia-border-base);
+  border-radius: var(--ekklesia-radius-lg);
+  box-shadow: var(--ekklesia-shadow-lg);
+  display: grid;
+  gap: 0.6rem;
+  inline-size: 20rem;
+  max-block-size: min(28rem, 80vh);
+  outline: none;
+  overflow-y: auto;
+  padding: 1rem 1rem 1.1rem 1.1rem;
+  position: absolute;
+  z-index: var(--ekklesia-layer-popover);
+}
+
+.calendar-card__top {
+  align-items: flex-start;
+  display: flex;
+  gap: 0.5rem;
+  justify-content: space-between;
+}
+
+.calendar-card__title {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.6rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.calendar-card__top .calendar-card__title {
+  font-size: var(--ekklesia-typography-size-lg);
+  font-weight: var(--ekklesia-typography-weight-bold);
+  padding-block-start: 0.1rem;
+}
+
+.calendar-card__body {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.calendar-card__line {
+  align-items: flex-start;
+  color: var(--ekklesia-text-secondary);
+  display: flex;
+  gap: 0.65rem;
+  overflow-wrap: anywhere;
+}
+
+.calendar-card__line svg {
+  flex: none;
+  margin-block-start: 0.25em;
+}
+
+.calendar-card__details {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.calendar-dialog {
+  max-block-size: calc(100dvh - 2 * var(--ekklesia-spacing-lg));
+  overflow-y: auto;
+}
+
+/* The month on a phone. */
+
+.calendar-days {
+  border-spacing: 0;
+  inline-size: 100%;
+  table-layout: fixed;
+}
+
+.calendar-days th {
+  color: var(--ekklesia-text-secondary);
+  font-size: var(--ekklesia-typography-size-sm);
+  font-weight: var(--ekklesia-typography-weight-medium);
+  padding: 0.25rem 0;
+}
+
+.calendar-days td {
+  padding: 0 0 0.15rem;
+}
+
+.calendar-pick {
+  align-items: center;
+  background: none;
+  block-size: 3.1rem;
+  border: 0;
+  border-radius: var(--ekklesia-radius-md);
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  font-size: inherit;
+  gap: 0.15rem;
+  inline-size: 100%;
+  padding: 0;
+}
+
+.calendar-pick--outside {
+  color: var(--ekklesia-text-muted);
+}
+
+.calendar-pick__number {
+  block-size: 2.1rem;
+  border-radius: var(--ekklesia-radius-pill);
+  display: grid;
+  inline-size: 2.1rem;
+  place-items: center;
+}
+
+.calendar-pick[aria-current="date"] .calendar-pick__number {
+  box-shadow: inset 0 0 0 1.5px var(--ekklesia-accent-base);
+  font-weight: var(--ekklesia-typography-weight-bold);
+}
+
+.calendar-pick[aria-pressed="true"] .calendar-pick__number {
+  background: var(--ekklesia-accent-strong);
+  color: var(--ekklesia-accent-foreground);
+}
+
+.calendar-pick__dots {
+  block-size: 0.4rem;
+  display: flex;
+  gap: 0.2rem;
+}
+
+.calendar-dot {
+  background: var(--ekklesia-accent-base);
+  block-size: 0.4rem;
+  border-radius: var(--ekklesia-radius-pill);
+  inline-size: 0.4rem;
+}
+
+.calendar-dot--internal {
+  background: var(--ekklesia-text-muted);
+}
+
+.calendar-dot--draft {
+  background: transparent;
+  border: 1px solid var(--ekklesia-text-muted);
+}
+
+/* Lists of events. */
+
+.calendar-events {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  max-inline-size: 60rem;
+}
+
+.calendar-search {
+  max-inline-size: 22rem;
+  position: relative;
+}
+
+.calendar-search svg {
+  color: var(--ekklesia-text-muted);
+  inset-block-start: 50%;
+  inset-inline-start: 0.85rem;
+  position: absolute;
+  transform: translateY(-50%);
+}
+
+.calendar-search input {
+  padding-inline-start: 2.4rem;
+}
+
+.calendar-section {
+  display: grid;
+  gap: 0.6rem;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  margin-block-start: 0.5rem;
+}
+
+.calendar-section__title {
+  font-size: var(--ekklesia-typography-size-lg);
+  font-weight: var(--ekklesia-typography-weight-bold);
+}
+
+.calendar-list {
+  background: var(--ekklesia-background-surface);
+  border: 1px solid var(--ekklesia-border-base);
+  border-radius: var(--ekklesia-radius-lg);
+  box-shadow: var(--ekklesia-shadow-sm);
+  inline-size: 100%;
+}
+
+.calendar-list > li + li {
+  border-block-start: 1px solid var(--ekklesia-border-divider);
+}
+
+.calendar-row {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-radius: var(--ekklesia-radius-lg);
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  font-size: inherit;
+  gap: 1rem;
+  inline-size: 100%;
+  line-height: inherit;
+  padding: 0.75rem 1rem;
+  text-align: start;
+}
+
+.calendar-row:hover {
+  background: var(--ekklesia-state-hover-background);
+}
+
+.calendar-row__time {
+  color: var(--ekklesia-text-secondary);
+  flex: none;
+  font-size: var(--ekklesia-typography-size-sm);
+  inline-size: 4.25rem;
+}
+
+.calendar-row__about {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.calendar-row__name {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  font-weight: var(--ekklesia-typography-weight-medium);
+  gap: 0.15rem 0.4rem;
+  overflow-wrap: anywhere;
+}
+
+.calendar-row__name s {
+  color: var(--ekklesia-text-muted);
+}
+
+.calendar-row__note {
+  color: var(--ekklesia-text-secondary);
+  display: block;
+  font-size: var(--ekklesia-typography-size-sm);
+}
+
+.calendar-row__when {
+  color: var(--ekklesia-text-secondary);
+  flex: none;
+}
+
+.calendar-quiet {
+  color: var(--ekklesia-text-secondary);
+}
+
+.calendar-row--event {
+  padding-inline: 1.25rem;
+}
+
+@media (max-width: 47.999em) {
+  .calendar-page {
+    gap: 0.75rem;
+  }
+
+  .calendar-head h1 {
+    font-size: var(--ekklesia-typography-size-heading-2);
+  }
+
+  .calendar-row--event {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.15rem;
+    padding-inline: 1rem;
+  }
+
+  .calendar-row--event .calendar-row__when {
+    font-size: var(--ekklesia-typography-size-sm);
+  }
 }

@@ -447,10 +447,29 @@ describe("who may do what", () => {
   });
 });
 
+describe("the month", () => {
+  it("is the one it is now at the church, unless asked for other days", async () => {
+    await published();
+    const { body } = await ask<OccurrencesAnswer>("read", "GET", "occurrences");
+    const weeks = await ask<OccurrencesAnswer>(
+      "read",
+      "GET",
+      "occurrences?from=2026-11-29&to=2027-01-02",
+    );
+    expect(body.church.today).toBe("2026-12-26");
+    expect(body).toEqual(weeks.body);
+  });
+
+  it("says how an event repeats", async () => {
+    await published();
+    expect((await month()).map(({ rule }) => rule)).toContain(youthNight.rule);
+  });
+});
+
 describe("the Events list", () => {
   const list = async (query: string) =>
     (await ask<EventsAnswer>("read", "GET", `events?${query}`)).body;
-  const names = ({ events }: EventsAnswer) => events.map(({ occurrence }) => occurrence.name);
+  const names = ({ events }: EventsAnswer) => events.map(({ name }) => name);
 
   it("puts each event at its next date, and what has ended under past", async () => {
     await published();
@@ -468,7 +487,7 @@ describe("the Events list", () => {
     const upcoming = await list("list=upcoming");
     expect(names(upcoming)).toEqual(["Carols", "Worship", "Youth Night"]);
     expect(upcoming.events[1]).toMatchObject({
-      occurrence: { date: "2026-12-27" },
+      date: "2026-12-27",
       rule: "FREQ=WEEKLY;BYDAY=SU;WKST=SU",
     });
     expect(upcoming.church).toEqual({ timezoneKnown: true, today: "2026-12-26" });
@@ -485,12 +504,12 @@ describe("the Events list", () => {
         scope,
       });
     await cancel("this", 2);
-    expect((await list("list=upcoming")).events[0]?.occurrence).toMatchObject({
+    expect((await list("list=upcoming")).events[0]).toMatchObject({
       cancelled: false,
       date: "2027-01-06",
     });
     await cancel("all", 3);
-    expect((await list("list=upcoming")).events[0]?.occurrence).toMatchObject({
+    expect((await list("list=upcoming")).events[0]).toMatchObject({
       cancelled: true,
       date: "2026-12-30",
     });
@@ -537,13 +556,13 @@ describe("a time zone nobody knows", () => {
     await published();
     const { body } = await calendar.ask<EventsAnswer>("read", "GET", "events?list=upcoming");
     expect(body.church).toEqual({ timezoneKnown: false, today: "2026-12-26" });
-    expect(body.events[0]?.occurrence.time.start).toBe("18:30");
+    expect(body.events[0]?.time.start).toBe("18:30");
   });
 });
 
 describe("what is refused", () => {
   it.each([
-    ["no days", "occurrences"],
+    ["days without an end", "occurrences?from=2026-12-01"],
     ["days that do not exist", "occurrences?from=2027-02-01&to=2027-02-30"],
     ["days backward", "occurrences?from=2027-02-02&to=2027-02-01"],
     ["more than 62 days", "occurrences?from=2027-01-01&to=2027-03-04"],
