@@ -8,6 +8,7 @@ import { defineConfig } from "vitest/config";
  */
 export default defineConfig({
   test: {
+    globalSetup: ["tests/support/build-ui.ts"],
     include: ["tests/**/*.test.ts", "tests/**/*.test.tsx"],
     passWithNoTests: false,
     // Tests that build or mount a real UI artifact take well under a second alone, but on a shared CI

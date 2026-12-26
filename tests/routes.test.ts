@@ -48,6 +48,7 @@ const youthNight: EventFields = {
 async function draft(fields: Partial<EventFields> = {}): Promise<DraftAnswer> {
   const { body, status } = await ask<DraftAnswer>("write", "POST", "drafts", {
     fields: { ...youthNight, ...fields },
+    id: randomUUID(),
   });
   expect(status).toBe(200);
   return body;
@@ -99,6 +100,19 @@ const month = async (level: Level = "read") =>
     .occurrences;
 
 describe("a new event", () => {
+  it("is made once, however often its page has to ask", async () => {
+    const first = await draft();
+    const again = await ask<{ code: string; current: DraftAnswer }>("write", "POST", "drafts", {
+      fields: { ...youthNight, name: "Typed since" },
+      id: first.id,
+    });
+    expect(again).toMatchObject({
+      body: { code: "CALENDAR_DRAFT_CHANGED", current: first },
+      status: 409,
+    });
+    expect((await ask<DraftsAnswer>("write", "GET", "drafts")).body.drafts).toHaveLength(1);
+  });
+
   it("is a draft that only writers can see, until it is published", async () => {
     const saved = await draft();
     expect(saved).toMatchObject({ draft: { changes: youthNight, ready: false }, event: null });
@@ -444,6 +458,7 @@ describe("who may do what", () => {
       routes.map(({ method, path, permission }) => `${method} ${path} ${permission}`).sort(),
     ).toEqual([
       "DELETE /drafts/:eventId calendar.events.write",
+      "GET /church calendar.events.read",
       "GET /drafts calendar.events.write",
       "GET /drafts/:eventId calendar.events.write",
       "GET /events calendar.events.read",
@@ -614,7 +629,10 @@ describe("what is refused", () => {
     ["half a character", { details: "a\ud800b" }],
     ["an unknown audience", { visibility: "members" }],
   ])("a draft with %s", async (_, change) => {
-    const answer = await ask("write", "POST", "drafts", { fields: { ...youthNight, ...change } });
+    const answer = await ask("write", "POST", "drafts", {
+      fields: { ...youthNight, ...change },
+      id: randomUUID(),
+    });
     expect(answer).toMatchObject({ body: { code: "CALENDAR_INVALID_REQUEST" }, status: 400 });
     expect(await database.sql("select id from calendar_events")).toEqual([]);
   });

@@ -1,0 +1,410 @@
+import type { DraftAnswer, PublishDraft } from "../shared/api.js";
+import type { IsoDate } from "../shared/dates.js";
+import {
+  changesBetween,
+  type EventFields,
+  MAX_ALL_DAYS,
+  repeatFrom,
+  withChanges,
+} from "../shared/event.js";
+import { formatRule, moveRule, readRule } from "../shared/rule.js";
+import { type CalendarApi, currentOf, isGone, isTemporary } from "./api.js";
+
+/** How long after the last change the work is saved. */
+const SAVE_AFTER_MS = 700;
+/** How long after a save that could not get through the next one is tried. */
+const RETRY_AFTER_MS = 5_000;
+
+export interface CopyState {
+  /** What is in the form. */
+  readonly fields: EventFields;
+  /** Whether someone who may not publish has said this can be. */
+  readonly ready: boolean;
+  /** The event and its draft as the server last told them, or null while nothing is stored. */
+  readonly latest: DraftAnswer | null;
+  /** `blocked`: what is in the form cannot be saved until it is corrected. */
+  readonly saving: "blocked" | "failed" | "saved" | "saving";
+  /** Someone else's newer draft, while the person decides between it and their own. */
+  readonly newer: DraftAnswer | null;
+  /** Deleted by someone else, with nothing left to save to. */
+  readonly gone: boolean;
+  /** Published or thrown away here, so there is nothing left to do with it. */
+  readonly isDone: boolean;
+}
+
+/** What a new event starts from. Internal, so that nothing becomes public by accident. */
+export const newFields = (date: IsoDate): EventFields => ({
+  date,
+  details: "",
+  name: "",
+  place: "",
+  rule: null,
+  time: { allDay: false, minutes: 60, start: "19:00" },
+  visibility: "internal",
+});
+
+/** The fields a draft shows: its own, over the published event's when there is one. */
+export function fieldsOf({ draft, event }: DraftAnswer): EventFields {
+  return event === null
+    ? (draft?.changes as EventFields)
+    : withChanges(event.fields, event.originalDate, draft?.changes ?? {});
+}
+
+const isSame = (a: EventFields, b: EventFields): boolean =>
+  Object.keys(changesBetween(a, a.date, b)).length === 0 && a.rule === b.rule;
+
+/** As the server publishes them. */
+const trimmed = (fields: EventFields): EventFields => ({
+  ...fields,
+  details: fields.details.trim(),
+  name: fields.name.trim(),
+  place: fields.place.trim(),
+});
+
+/** The date the repeat in the form is counted from, and its last one, or undefined when it has none. */
+export const repeatOf = (fields: EventFields, event: DraftAnswer["event"]) =>
+  event === null
+    ? repeatFrom(fields, fields.date, fields)
+    : repeatFrom(event.fields, event.originalDate, fields);
+
+/** What stops a set of fields from being stored, by the field to correct. */
+export function problemsIn(
+  fields: EventFields,
+  event: DraftAnswer["event"],
+): {
+  readonly until: boolean;
+  readonly days: boolean;
+} {
+  return {
+    days: fields.time.allDay && fields.time.minutes > MAX_ALL_DAYS * 1440,
+    until: repeatOf(fields, event) === undefined,
+  };
+}
+
+/** The repeat someone chose, the date they chose it on, and the one it is counted from. */
+interface ChosenRepeat {
+  readonly date: IsoDate;
+  readonly from: IsoDate;
+  readonly rule: string | null;
+}
+
+/**
+ * One event being written, saved as the person types.
+ *
+ * Saves go one at a time, each naming the version it started from. One that could not get through is
+ * tried again by itself, and what was typed stays here until it is stored. When someone else saved in
+ * the meantime nothing is overwritten: their version is offered, and saving waits for a choice.
+ *
+ * It belongs to the module and not to the editor on screen, so leaving the editor never drops work.
+ */
+export class WorkingCopy {
+  readonly id: string;
+  readonly #api: CalendarApi;
+  readonly #blank: EventFields;
+  readonly #listeners = new Set<() => void>();
+  /** Undefined while the repeat is the event's own. */
+  #chosen: ChosenRepeat | undefined;
+  #running: Promise<void> | undefined;
+  #state: CopyState;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  /** Sent without an answer, so it may have been stored all the same. */
+  #unconfirmed: EventFields | undefined;
+
+  /** `opened` is the event as the server told it, or for a new event the fields it starts from. */
+  constructor(api: CalendarApi, id: string, opened: DraftAnswer | EventFields) {
+    const latest = "id" in opened ? opened : null;
+    this.id = id;
+    this.#api = api;
+    this.#blank = "id" in opened ? fieldsOf(opened) : opened;
+    this.#state = {
+      fields: this.#fieldsOf(latest),
+      gone: false,
+      isDone: false,
+      latest,
+      newer: null,
+      ready: latest?.draft?.ready ?? false,
+      saving: "saved",
+    };
+    this.#chosen = this.#chosenIn(latest);
+  }
+
+  readonly state = (): CopyState => this.#state;
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  };
+
+  /** Whether everything typed is stored. */
+  get isSettled(): boolean {
+    return this.#state.saving === "saved" && this.#state.newer === null && !this.#isUnsaved;
+  }
+
+  edit(change: Partial<EventFields>): void {
+    const fields = { ...this.#state.fields, ...change };
+    if (change.rule !== undefined) {
+      this.#chosen = this.#chosenAs(fields);
+    }
+    this.#edit(fields);
+  }
+
+  /**
+   * Moves the event to another date, and its repeat with it. It always moves from where the repeat was
+   * chosen, so a date that is only half typed does not wear "the last day" down to "the 3rd" on the way.
+   */
+  moveTo(date: IsoDate): void {
+    const { fields, latest } = this.#state;
+    const event = latest?.event ?? null;
+    if (this.#chosen === undefined && event !== null) {
+      const moved = date === event.fields.date ? {} : { date };
+      const { rule } = withChanges(event.fields, event.originalDate, moved);
+      this.#edit({ ...fields, date, rule });
+      return;
+    }
+    const { date: before, from, rule } = this.#chosen ?? this.#chosenAs(fields);
+    const isMoved = rule !== null && date !== before;
+    this.#edit({
+      ...fields,
+      date,
+      rule: isMoved ? formatRule(moveRule(readRule(rule), from, date)) : rule,
+    });
+  }
+
+  #edit(fields: EventFields): void {
+    // Nothing is ready to publish without a name.
+    this.#set({ fields, ready: this.#state.ready && fields.name.trim() !== "" });
+    this.#changed(SAVE_AFTER_MS);
+  }
+
+  setReady(ready: boolean): void {
+    this.#set({ ready });
+    this.#changed(0);
+  }
+
+  /** Saves now what is not saved yet. Whether everything is stored afterwards. */
+  async flush(): Promise<boolean> {
+    this.#saveAfter(undefined);
+    this.#running ??= this.#save().finally(() => {
+      this.#running = undefined;
+    });
+    await this.#running;
+    return this.isSettled;
+  }
+
+  /** Takes over what the server just said, keeping anything typed since. */
+  adopt(latest: DraftAnswer): void {
+    const hasTyped = this.#isUnsaved;
+    this.#set({ latest });
+    if (hasTyped) {
+      this.#changed(0);
+    } else {
+      this.#replace(latest);
+    }
+  }
+
+  /** Looks for a newer version, for someone coming back to an editor that was left open. */
+  async refresh(): Promise<void> {
+    const { latest } = this.#state;
+    if (!this.isSettled || latest === null) {
+      return;
+    }
+    try {
+      const found = await this.#api.draft(this.id, latest.event?.originalDate);
+      if (this.isSettled) {
+        this.adopt(found);
+      }
+    } catch (error) {
+      if (isGone(error)) {
+        this.#set({ gone: true });
+      }
+    }
+  }
+
+  /** Publishes the draft that was last saved. Nothing is left to save here afterwards. */
+  async publish(draft: PublishDraft): Promise<void> {
+    try {
+      await this.#api.publish(this.id, draft);
+    } catch (error) {
+      // Refused, because an earlier try got there and only its answer was lost.
+      const current = currentOf(error);
+      const isPublished =
+        current?.draft === null && isSame(trimmed(this.#state.fields), fieldsOf(current));
+      if (!isPublished) {
+        throw error;
+      }
+    }
+    this.finish();
+  }
+
+  /** Throws the draft away. */
+  async discard(): Promise<void> {
+    await this.flush();
+    const { draft } = this.#state.latest ?? {};
+    if (draft != null) {
+      await this.#api.discardDraft(this.id, draft.version);
+    }
+    this.finish();
+  }
+
+  /** Nothing is left to do with it: it was published, thrown away, or deleted. */
+  finish(): void {
+    this.#saveAfter(undefined);
+    this.#set({ isDone: true });
+  }
+
+  /** Settles a conflict: with the newer version, or with this person's work in its place. */
+  resolve(keep: "mine" | "theirs"): void {
+    const { newer } = this.#state;
+    if (newer === null) {
+      return;
+    }
+    this.#set({ latest: newer, newer: null });
+    if (keep === "theirs") {
+      this.#replace(newer);
+      this.#set({ saving: "saved" });
+    } else {
+      this.#changed(0);
+    }
+  }
+
+  #replace(latest: DraftAnswer): void {
+    this.#chosen = this.#chosenIn(latest);
+    this.#set({ fields: fieldsOf(latest), ready: latest.draft?.ready ?? false });
+  }
+
+  #chosenIn(answer: DraftAnswer | null): ChosenRepeat | undefined {
+    const isTheEvents =
+      answer !== null && answer.event !== null && answer.draft?.changes.rule === undefined;
+    return isTheEvents ? undefined : this.#chosenAs(this.#fieldsOf(answer), answer);
+  }
+
+  #chosenAs(fields: EventFields, answer = this.#state.latest): ChosenRepeat {
+    const { date, rule } = fields;
+    return { date, from: repeatOf(fields, answer?.event ?? null)?.from ?? date, rule };
+  }
+
+  #fieldsOf(answer: DraftAnswer | null): EventFields {
+    return answer === null ? this.#blank : fieldsOf(answer);
+  }
+
+  get #isUnsaved(): boolean {
+    const { fields, latest, ready } = this.#state;
+    if (!isSame(fields, this.#fieldsOf(latest))) {
+      return true;
+    }
+    // Only a draft can be ready. A published event without changes has none.
+    return latest !== null && latest.draft !== null && latest.draft.ready !== ready;
+  }
+
+  #changed(after: number): void {
+    const { fields, isDone, latest, newer } = this.#state;
+    if (newer !== null || isDone) {
+      return;
+    }
+    const problems = problemsIn(fields, latest?.event ?? null);
+    if (problems.days || problems.until) {
+      this.#saveAfter(undefined);
+      this.#set({ saving: "blocked" });
+      return;
+    }
+    const isUnsaved = this.#isUnsaved;
+    this.#set({ saving: isUnsaved || this.#running !== undefined ? "saving" : "saved" });
+    this.#saveAfter(isUnsaved ? after : undefined);
+  }
+
+  async #save(): Promise<void> {
+    while (this.#isUnsaved && this.#state.newer === null && !this.#state.gone) {
+      const { fields, latest: stored } = this.#state;
+      const problems = problemsIn(fields, stored?.event ?? null);
+      if (problems.days || problems.until) {
+        this.#set({ saving: "blocked" });
+        return;
+      }
+      this.#set({ saving: "saving" });
+      try {
+        const latest = await this.#store(this.#state);
+        this.#unconfirmed = undefined;
+        this.#set({ latest });
+        if (this.#state.fields === fields) {
+          // Nothing was typed meanwhile, so what is stored is what there is.
+          this.#set({ fields: fieldsOf(latest) });
+        }
+        if (latest.draft === null) {
+          this.#set({ ready: false });
+        }
+      } catch (error) {
+        if (!(await this.#recover(error, fields))) {
+          return;
+        }
+      }
+    }
+    if (!this.#isUnsaved) {
+      this.#set({ saving: "saved" });
+    }
+  }
+
+  #store({ fields, latest, ready }: CopyState): Promise<DraftAnswer> {
+    if (latest === null) {
+      return this.#api.createDraft({ fields, id: this.id });
+    }
+    const { draft, event } = latest;
+    return this.#api.saveDraft(this.id, {
+      changes: event === null ? fields : changesBetween(event.fields, event.originalDate, fields),
+      date: event?.originalDate ?? null,
+      ready,
+      revision: event?.revision ?? null,
+      version: draft?.version ?? null,
+    });
+  }
+
+  /** What to do about a save that was not accepted. Whether to go on saving. */
+  async #recover(error: unknown, sent: EventFields): Promise<boolean> {
+    const { latest } = this.#state;
+    const current = currentOf(error);
+    if (current !== undefined) {
+      const theirs = fieldsOf(current);
+      // Nobody else wrote anything when it says what this person started from, or what they sent: it was
+      // published in the meantime, say, or an earlier save arrived after all. Carry on from there.
+      const isKnown = [this.#fieldsOf(latest), sent, this.#unconfirmed].some(
+        (fields) => fields !== undefined && isSame(fields, theirs),
+      );
+      this.#unconfirmed = undefined;
+      this.#set(isKnown ? { latest: current } : { newer: current });
+      return isKnown;
+    }
+    if (isGone(error)) {
+      if (latest !== null && latest.event === null) {
+        // Someone deleted this draft while this person was still writing. Their work brings it back.
+        try {
+          this.#set({ latest: await this.#api.restoreDraft(this.id) });
+          return true;
+        } catch (failure) {
+          if (!isGone(failure)) {
+            return this.#recover(failure, sent);
+          }
+        }
+      }
+      this.#set({ gone: true, saving: "failed" });
+      return false;
+    }
+    this.#set({ saving: "failed" });
+    if (isTemporary(error)) {
+      this.#unconfirmed = sent;
+      this.#saveAfter(RETRY_AFTER_MS);
+    }
+    return false;
+  }
+
+  #saveAfter(milliseconds: number | undefined): void {
+    clearTimeout(this.#timer);
+    this.#timer =
+      milliseconds === undefined ? undefined : setTimeout(() => void this.flush(), milliseconds);
+  }
+
+  #set(change: Partial<CopyState>): void {
+    this.#state = { ...this.#state, ...change };
+    for (const listener of [...this.#listeners]) {
+      listener();
+    }
+  }
+}

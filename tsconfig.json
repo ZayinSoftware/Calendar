@@ -5,5 +5,10 @@
     "types": ["node", "vitest/globals"]
   },
   "include": ["drizzle.config.ts", "vitest.config.ts", "src/**/*.ts", "tests/**/*.ts"],
-  "exclude": ["src/ui", "tests/module-ui.test.ts"]
+  "exclude": [
+    "src/ui",
+    "tests/editor.test.ts",
+    "tests/module-ui.test.ts",
+    "tests/support/mounted.ts"
+  ]
 }

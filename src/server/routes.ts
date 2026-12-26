@@ -16,6 +16,7 @@ import type {
 } from "../shared/api.js";
 import type { IsoDate } from "../shared/dates.js";
 import {
+  changesBetween,
   compareOccurrences,
   daysBetween,
   type EventChanges,
@@ -30,7 +31,6 @@ import {
   occurrencesBetween,
   repeatFrom,
   type Schedule,
-  sameTime,
   scheduleOf,
   withChanges,
 } from "../shared/event.js";
@@ -156,24 +156,6 @@ function viewDraft(event: StoredEvent, date: IsoDate): DraftAnswer {
   };
 }
 
-/** Leaves out changes that change nothing, so a draft holds only what is different. */
-function realChanges(event: EventAnswer, changes: EventChanges): EventChanges {
-  const { fields, originalDate } = event;
-  const { date, details, name, place, rule, time, visibility } = changes;
-  const moved: EventChanges = date === undefined || date === fields.date ? {} : { date };
-  return {
-    ...moved,
-    ...(details === undefined || details === fields.details ? {} : { details }),
-    ...(name === undefined || name === fields.name ? {} : { name }),
-    ...(place === undefined || place === fields.place ? {} : { place }),
-    ...(rule === undefined || rule === withChanges(fields, originalDate, moved).rule
-      ? {}
-      : { rule }),
-    ...(time === undefined || sameTime(time, fields.time) ? {} : { time }),
-    ...(visibility === undefined || visibility === fields.visibility ? {} : { visibility }),
-  };
-}
-
 /** Text as it is published, without the spaces left around it. */
 function trimmed(changes: EventChanges): EventChanges {
   return Object.fromEntries(
@@ -182,6 +164,10 @@ function trimmed(changes: EventChanges): EventChanges {
       typeof value === "string" ? value.trim() : value,
     ]),
   );
+}
+
+async function readChurch(_request: Request, context: Context): Promise<Church> {
+  return churchOf(clockOf(context));
 }
 
 async function readOccurrences(request: Request, context: Context): Promise<OccurrencesAnswer> {
@@ -293,15 +279,21 @@ async function readDraft(request: Request, context: Context): Promise<DraftAnswe
 }
 
 async function createDraft(request: Request, context: Context): Promise<DraftAnswer> {
-  const { fields } = await readNewDraft(request);
+  const { fields, id } = await readNewDraft(request);
   lastDateFor(fields);
-  const id = randomUUID();
+  const { today } = clockOf(context);
   const draft = { changes: fields, fromRevision: null, ready: false, version: randomUUID() };
-  await databaseOf(context).transaction(async (transaction) => {
-    await insertDraftEvent(transaction, id);
+  return databaseOf(context).transaction(async (transaction) => {
+    if (!(await insertDraftEvent(transaction, id))) {
+      // The page chose this id and is asking again, because it never heard the first answer.
+      const event = await lockEvent(transaction, id);
+      throw event === undefined || event.state === "deleted"
+        ? new CalendarError("CALENDAR_NOT_FOUND")
+        : new CalendarError("CALENDAR_DRAFT_CHANGED", { current: viewDraft(event, today) });
+    }
     await saveDraft(transaction, id, { ...draft, fromDate: null });
+    return { draft, event: null, id };
   });
-  return { draft, event: null, id };
 }
 
 /** Runs a change on one event that nobody else can change meanwhile. */
@@ -371,15 +363,17 @@ function changedDraft(event: StoredEvent, save: SaveDraft): StoredDraft | null {
   if (shown === null || revision === null || revision > event.revision) {
     throw new CalendarError("CALENDAR_INVALID_REQUEST", { field: "date" });
   }
-  const changes = realChanges(shown, save.changes);
-  const next = withChanges(shown.fields, shown.originalDate, changes);
-  requireRepeat(shown.fields, shown.originalDate, next);
+  const { fields, originalDate } = shown;
+  const next = withChanges(fields, originalDate, save.changes);
+  requireRepeat(fields, originalDate, next);
   requireNameWhenReady(next, ready);
+  // Only what is different, so a field left alone keeps following the published event.
+  const changes = changesBetween(fields, originalDate, next);
   return Object.keys(changes).length === 0
     ? null
     : {
         changes,
-        fromDate: shown.originalDate,
+        fromDate: originalDate,
         fromRevision: revision,
         ready,
         version: randomUUID(),
@@ -558,6 +552,7 @@ export function registerRoutes(http: ModuleHttpRouteRegistrar): void {
     handler: Handler<T>,
   ) => http.route({ handler: answer(handler), maxBodyBytes: BODY_BYTES, method, path, permission });
 
+  read("/church", READ, readChurch);
   read("/occurrences", READ, readOccurrences);
   read("/events", READ, readEvents);
   read("/events/:eventId", READ, readEvent);

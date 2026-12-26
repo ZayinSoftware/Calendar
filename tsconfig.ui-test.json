@@ -4,5 +4,5 @@
     "noEmit": true,
     "types": ["node", "vitest/globals"]
   },
-  "include": ["tests/module-ui.test.ts"]
+  "include": ["tests/editor.test.ts", "tests/module-ui.test.ts"]
 }

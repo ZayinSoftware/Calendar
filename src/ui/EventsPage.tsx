@@ -12,10 +12,12 @@ import { Search } from "lucide-react";
 import { type ReactElement, type ReactNode, useCallback, useEffect, useId, useState } from "react";
 import type { DraftSummary, EventsAnswer } from "../shared/api.js";
 import type { IsoDate } from "../shared/dates.js";
-import type { CalendarApi } from "./api.js";
+import { useCalendar } from "./calendar-context.js";
 import { EventDialog } from "./EventCard.js";
+import { eventPath } from "./location.js";
 import { MarkedName } from "./marks.js";
 import { publishedEvent, type ShownEvent } from "./month-layout.js";
+import { NewEventButton } from "./parts.js";
 import { TimeZoneNotice } from "./TimeZoneNotice.js";
 import { useLoaded } from "./use-loaded.js";
 import { repeatInWords, whenItStarts } from "./words.js";
@@ -39,14 +41,6 @@ function draftMatches({ fields }: DraftSummary, search: string): boolean {
   return [fields.name, fields.place].some((text) => text.toLowerCase().includes(words));
 }
 
-const draftEvent = ({ fields, id }: DraftSummary): ShownEvent => ({
-  ...fields,
-  cancelled: false,
-  draft: true,
-  eventId: id,
-  originalDate: fields.date,
-});
-
 function Section(props: { readonly children: ReactNode; readonly title: string }): ReactElement {
   const titleId = useId();
   return (
@@ -59,38 +53,67 @@ function Section(props: { readonly children: ReactNode; readonly title: string }
   );
 }
 
-function Row(props: {
+type RowEvent = Pick<ShownEvent, "cancelled" | "date" | "name" | "rule" | "time" | "visibility">;
+
+function RowContent(props: {
   readonly children?: ReactNode;
-  readonly event: ShownEvent;
-  readonly onOpen: (event: ShownEvent) => void;
+  readonly event: RowEvent;
   readonly today: IsoDate;
 }): ReactElement {
   const { event, today } = props;
   const repeats = repeatInWords(event.rule, today);
   return (
+    <>
+      <span className="calendar-row__about">
+        <MarkedName cancelled={event.cancelled} name={event.name} visibility={event.visibility} />
+        {repeats === "" ? undefined : <span className="calendar-row__note">{repeats}</span>}
+      </span>
+      {props.children}
+      <span className="calendar-row__when">{whenItStarts(event, today)}</span>
+    </>
+  );
+}
+
+const ROW = "calendar-row calendar-row--event ek-focusable";
+
+/** A draft opens where it is written: there is nothing else to do with it. */
+function DraftRow(props: { readonly draft: DraftSummary; readonly today: IsoDate }): ReactElement {
+  const { fields, id, published, ready } = props.draft;
+  const { navigation } = useCalendar();
+  return (
+    <li>
+      <a {...navigation.link(eventPath(id))} className={ROW}>
+        <RowContent event={{ ...fields, cancelled: false }} today={props.today}>
+          {ready ? <Badge tone="info">Ready to publish</Badge> : undefined}
+          {published ? <Badge>Unpublished changes</Badge> : undefined}
+        </RowContent>
+      </a>
+    </li>
+  );
+}
+
+function Row(props: {
+  readonly event: ShownEvent;
+  readonly onOpen: (event: ShownEvent) => void;
+  readonly today: IsoDate;
+}): ReactElement {
+  const { event, today } = props;
+  return (
     <li>
       <button
         aria-haspopup="dialog"
-        className="calendar-row calendar-row--event ek-focusable"
+        className={ROW}
         onClick={() => props.onOpen(event)}
         type="button"
       >
-        <span className="calendar-row__about">
-          <MarkedName cancelled={event.cancelled} name={event.name} visibility={event.visibility} />
-          {repeats === "" ? undefined : <span className="calendar-row__note">{repeats}</span>}
-        </span>
-        {props.children}
-        <span className="calendar-row__when">{whenItStarts(event, today)}</span>
+        <RowContent event={event} today={today} />
       </button>
     </li>
   );
 }
 
-export function EventsPage(props: {
-  readonly api: CalendarApi;
-  readonly canWrite: boolean;
-}): ReactElement {
-  const { api, canWrite } = props;
+export function EventsPage(): ReactElement {
+  const { api, can, changes } = useCalendar();
   const [typed, setTyped] = useState("");
   const [open, setOpen] = useState<ShownEvent>();
   const search = useSettled(typed.trim());
@@ -98,21 +121,21 @@ export function EventsPage(props: {
   const load = useCallback(
     async (key: string, signal: AbortSignal) => {
       const [{ drafts }, upcoming, past] = await Promise.all([
-        canWrite ? api.drafts(signal) : { drafts: NO_DRAFTS },
+        can.write ? api.drafts(signal) : { drafts: NO_DRAFTS },
         api.upcoming(key, signal),
         api.past(key, undefined, signal),
       ]);
       return { drafts: drafts.filter((draft) => draftMatches(draft, key)), past, upcoming };
     },
-    [api, canWrite],
+    [api, can.write],
   );
-  const { answer, failed, latest, reload } = useLoaded(search, load);
+  const { answer, failed, latest, reload } = useLoaded(search, load, changes);
   // While someone types, the last results stay, instead of a flash of nothing for each letter.
   const shown = answer ?? latest;
 
   return (
     <div className="calendar-events">
-      <PageHeader title="Events" />
+      <PageHeader actions={<NewEventButton />} className="calendar-events__head" title="Events" />
       <div className="calendar-search">
         <Search aria-hidden="true" size={16} />
         <TextInput
@@ -138,10 +161,9 @@ export function EventsPage(props: {
       ) : (
         <>
           <TimeZoneNotice church={shown.upcoming.church} />
-          <Lists {...shown} api={api} onOpen={setOpen} search={search} />
+          <Lists {...shown} onOpen={setOpen} search={search} />
           {open === undefined ? undefined : (
             <EventDialog
-              api={api}
               event={open}
               onClose={() => setOpen(undefined)}
               today={shown.upcoming.church.today}
@@ -154,7 +176,6 @@ export function EventsPage(props: {
 }
 
 function Lists(props: {
-  readonly api: CalendarApi;
   readonly drafts: readonly DraftSummary[];
   readonly onOpen: (event: ShownEvent) => void;
   readonly past: EventsAnswer;
@@ -177,10 +198,7 @@ function Lists(props: {
         <Section title="Drafts">
           <ul className="calendar-list">
             {drafts.map((draft) => (
-              <Row event={draftEvent(draft)} key={draft.id} onOpen={onOpen} today={today}>
-                {draft.ready ? <Badge tone="info">Ready to publish</Badge> : undefined}
-                {draft.published ? <Badge>Unpublished changes</Badge> : undefined}
-              </Row>
+              <DraftRow draft={draft} key={draft.id} today={today} />
             ))}
           </ul>
         </Section>
@@ -201,12 +219,12 @@ function Lists(props: {
 
 /** Past events a page at a time, starting from the page that came with the others. */
 function PastPages(props: {
-  readonly api: CalendarApi;
   readonly past: EventsAnswer;
   readonly rows: (events: EventsAnswer["events"]) => ReactNode;
   readonly search: string;
 }): ReactElement {
-  const { api, past, search } = props;
+  const { past, search } = props;
+  const { api } = useCalendar();
   const [older, setOlder] = useState<{
     readonly after: EventsAnswer;
     readonly pages: readonly EventsAnswer[];

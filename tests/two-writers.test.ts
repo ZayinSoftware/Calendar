@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Changed, DraftAnswer } from "../src/shared/api.js";
 import type { EventFields } from "../src/shared/event.js";
@@ -64,7 +65,10 @@ describe.runIf(server)("two people at once", () => {
   }
 
   async function publishedEvent(): Promise<string> {
-    const { body } = await ask<DraftAnswer>("write", "POST", "drafts", { fields: youthNight });
+    const { body } = await ask<DraftAnswer>("write", "POST", "drafts", {
+      fields: youthNight,
+      id: randomUUID(),
+    });
     await publish(body, { scope: "all" });
     return body.id;
   }

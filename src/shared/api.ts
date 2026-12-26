@@ -3,6 +3,7 @@ import type { EventChanges, EventFields, Occurrence } from "./event.js";
 
 /** What Calendar's pages and its server say to each other. */
 
+/** `GET church` */
 export interface Church {
   readonly today: IsoDate;
   /** False when the church's time zone setting names no zone. */
@@ -73,8 +74,9 @@ export interface DraftSummary {
   readonly fields: EventFields;
 }
 
-/** `POST drafts` */
+/** `POST drafts`. The page chooses the id, a random UUID, so asking twice never makes two events. */
 export interface NewDraft {
+  readonly id: string;
   readonly fields: EventFields;
 }
 

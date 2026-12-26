@@ -1,0 +1,529 @@
+// @vitest-environment happy-dom
+import "./support/node-url.js";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  Changed,
+  DraftAnswer,
+  DraftsAnswer,
+  EventAnswer,
+  OccurrencesAnswer,
+} from "../src/shared/api.js";
+import type { EventFields } from "../src/shared/event.js";
+import { newId } from "../src/ui/api.js";
+import { type Ask, type Level, openCalendar } from "./support/calendar.js";
+import { openTestDatabase, type TestDatabase } from "./support/database.js";
+import {
+  button,
+  closeCalendar,
+  hostNavigation,
+  leaveCalendar,
+  mountCalendar,
+  press,
+  settle,
+  setWidth,
+} from "./support/mounted.js";
+
+/** Writing, publishing, cancelling, and deleting, from the page down to a real database. */
+
+let database: TestDatabase;
+let ask: Ask;
+/** Set to keep requests from getting through. */
+let isOffline: boolean;
+
+beforeAll(async () => {
+  database = await openTestDatabase();
+  ({ ask } = await openCalendar(database.executor));
+});
+
+afterAll(() => database.close());
+
+beforeEach(async () => {
+  vi.useFakeTimers({ now: new Date("2026-12-26T18:00:00Z"), toFake: ["Date"] });
+  setWidth(1100);
+  isOffline = false;
+  await database.sql("delete from calendar_events");
+});
+
+afterEach(async () => {
+  await closeCalendar();
+  vi.useRealTimers();
+});
+
+const PERMISSIONS: Readonly<Record<Level, readonly string[]>> = {
+  nobody: [],
+  publish: ["calendar.events.read", "calendar.events.write", "calendar.events.publish"],
+  read: ["calendar.events.read"],
+  write: ["calendar.events.read", "calendar.events.write"],
+};
+
+/** Opens Calendar at an address, for someone at this level. */
+async function open(path: string, level: Level = "publish") {
+  const host = hostNavigation(path);
+  const page = await mountCalendar({
+    navigation: host.navigation,
+    permissions: PERMISSIONS[level],
+    request: async (to, init) => {
+      if (isOffline) {
+        throw new TypeError("Failed to fetch");
+      }
+      const { body, status } = await ask(
+        level,
+        (init?.method ?? "GET") as "GET",
+        to,
+        init?.body == null ? undefined : JSON.parse(init.body as string),
+      );
+      return Response.json(body, { status });
+    },
+  });
+  await shows(page, "main, h1");
+  return { ...host, page };
+}
+
+/** Waits for something to be on the page: requests here take as long as the database does. */
+const shows = (page: HTMLElement, selector: string): Promise<HTMLElement> =>
+  vi.waitFor(() => {
+    const found = page.querySelector<HTMLElement>(selector);
+    if (found === null) {
+      throw new Error(`Nothing matches ${selector}`);
+    }
+    return found;
+  });
+const says = (page: HTMLElement, text: string) =>
+  vi.waitFor(() => expect(page.textContent).toContain(text), { timeout: 4_000 });
+const saysNot = (page: HTMLElement, text: string) =>
+  vi.waitFor(() => expect(page.textContent).not.toContain(text), { timeout: 4_000 });
+
+/** The field with this label. */
+function field(page: HTMLElement, label: string): HTMLInputElement {
+  const found = [...page.querySelectorAll<HTMLInputElement>("input, textarea, button")].find(
+    (control) =>
+      control.getAttribute("aria-label") === label ||
+      [...page.querySelectorAll("label")].some(
+        (one) =>
+          one.textContent === label &&
+          (one.contains(control) || (control.id !== "" && one.htmlFor === control.id)),
+      ),
+  );
+  if (found === undefined) {
+    throw new Error(`No field ${label}`);
+  }
+  return found;
+}
+
+async function type(page: HTMLElement, label: string, text: string): Promise<void> {
+  const control = field(page, label);
+  const prototype = control instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement;
+  Object.getOwnPropertyDescriptor(prototype.prototype, "value")?.set?.call(control, text);
+  control.dispatchEvent(new Event("input", { bubbles: true }));
+  await settle();
+}
+
+async function choose(page: HTMLElement, label: string, option: string): Promise<void> {
+  field(page, label).click();
+  await settle();
+  [...page.querySelectorAll<HTMLElement>("[role=option]")]
+    .find((one) => one.textContent === option)
+    ?.click();
+  await settle();
+}
+
+const dialog = (page: HTMLElement) => shows(page, "[role=dialog]");
+
+const weekly: EventFields = {
+  date: "2026-12-30",
+  details: "",
+  name: "Youth Night",
+  place: "Fellowship Hall",
+  rule: "FREQ=WEEKLY;BYDAY=WE;WKST=SU",
+  time: { allDay: false, minutes: 90, start: "18:30" },
+  visibility: "public",
+};
+
+async function drafted(fields: Partial<EventFields> = {}): Promise<DraftAnswer> {
+  const { body } = await ask<DraftAnswer>("write", "POST", "drafts", {
+    fields: { ...weekly, ...fields },
+    id: newId(),
+  });
+  return body;
+}
+
+async function published(fields: Partial<EventFields> = {}): Promise<string> {
+  const { draft, id } = await drafted(fields);
+  const publish = { date: null, loseDates: false, revision: null, scope: "all" };
+  await ask<Changed>("publish", "POST", `events/${id}/publish`, {
+    ...publish,
+    version: draft?.version,
+  });
+  return id;
+}
+
+const eventOn = async (id: string, date: string) =>
+  (await ask<EventAnswer>("read", "GET", `events/${id}?date=${date}`)).body;
+const draftsNow = async () => (await ask<DraftsAnswer>("write", "GET", "drafts")).body.drafts;
+/** Every date in the weeks of a month, with whether it is on. */
+const datesIn = async (from: string, to: string) =>
+  (
+    await ask<OccurrencesAnswer>("read", "GET", `occurrences?from=${from}&to=${to}`)
+  ).body.occurrences.map(({ cancelled, date }) => (cancelled ? `${date} cancelled` : date));
+
+describe("a new event", () => {
+  it("starts on the empty day that was clicked, and leaves nothing untouched", async () => {
+    const { goTo, navigation, page } = await open("");
+    const day = [...page.querySelectorAll("td")].find((cell) =>
+      cell.textContent?.includes("January 1, 2027"),
+    );
+    day?.querySelector<HTMLElement>(".calendar-day__empty")?.click();
+    await shows(page, "input");
+    expect(field(page, "Date").value).toBe("2027-01-01");
+    expect(field(page, "Internal").checked).toBe(true);
+    expect(document.activeElement).toBe(field(page, "Event name"));
+    expect(navigation.location().path).toMatch(/^events\/new\/[\da-f-]{36}\/2027-01-01$/u);
+
+    goTo("events");
+    await says(page, "No events yet");
+    expect(await draftsNow()).toEqual([]);
+  });
+
+  it("is saved while it is written, at the address it began with, and then published", async () => {
+    const { navigation, page } = await open("");
+    await press(page, /New event/);
+    const { path } = navigation.location();
+    await type(page, "Event name", "First Friday Prayer");
+    await type(page, "Date", "2027-01-01");
+    await choose(page, "Repeats", "Every month on the first Friday");
+    expect(page.textContent).toContain(
+      "Next datesFri, Jan 1Fri, Feb 5Fri, Mar 5Fri, Apr 2Fri, May 7",
+    );
+    await says(page, "Saved");
+    expect(navigation.location().path).toBe(path);
+    expect(await draftsNow()).toMatchObject([
+      { fields: { name: "First Friday Prayer", rule: "FREQ=MONTHLY;BYDAY=1FR" } },
+    ]);
+
+    await press(page, /^Publish$/);
+    await says(page, "Published");
+    // Back on the month it came from, turned to where the event is.
+    expect(page.querySelector("h1")?.textContent).toBe("January 2027");
+    await vi.waitFor(() => button(page, /First Friday Prayer, internal/));
+    expect(await draftsNow()).toEqual([]);
+  });
+
+  it("asks for a name before it is published", async () => {
+    const { page } = await open("events");
+    await press(page, /New event/);
+    await type(page, "Where", "Sanctuary");
+    await press(page, /^Publish$/);
+    expect(page.textContent).toContain("Give the event a name first.");
+    expect(document.activeElement).toBe(field(page, "Event name"));
+    await type(page, "Event name", "Baptism");
+    expect(page.textContent).not.toContain("Give the event a name first.");
+  });
+
+  it("stays here when it cannot be saved, and is offered after leaving", async () => {
+    const { goTo, page } = await open("events");
+    await press(page, /New event/);
+    isOffline = true;
+    await type(page, "Event name", "Quilting");
+    await says(page, "Not saved");
+    goTo("events");
+    await says(page, "“Quilting” isn't saved yet.");
+
+    isOffline = false;
+    await press(page, /^Open$/);
+    expect(field(page, "Event name").value).toBe("Quilting");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await press(page, /^Publish$/);
+    await says(page, "Published");
+    await saysNot(page, "isn't saved yet");
+  });
+
+  it("can be deleted, and brought back with Undo", async () => {
+    const { id } = await drafted({ name: "Bake Sale" });
+    const { page } = await open(`events/${id}`);
+    await press(page, /^More$/);
+    await press(page, /^Delete draft$/);
+    await says(page, "Draft deleted");
+    expect(await draftsNow()).toEqual([]);
+    await press(page, /^Undo$/);
+    await vi.waitFor(() => button(page, /Bake Sale/));
+    expect(await draftsNow()).toMatchObject([{ id }]);
+  });
+});
+
+describe("changes to a published event", () => {
+  it("are published to the dates someone chooses", async () => {
+    const id = await published();
+    const { page } = await open(`events/${id}/2027-01-06`);
+    expect(page.textContent).not.toContain("Publish");
+    await type(page, "Starts", "19:00");
+    // The event keeps its length.
+    expect(field(page, "Ends").value).toBe("20:30");
+    expect(page.textContent).toContain("Unpublished");
+    await press(page, /^Publish$/);
+
+    const question = await dialog(page);
+    expect(question.textContent).toContain("Publish this change to");
+    expect(question.textContent).toContain("This eventWed, Jan 6");
+    expect(document.activeElement).toBe(question.querySelector("input[value=this]"));
+    // Nothing has changed for anyone else until then.
+    expect((await eventOn(id, "2027-01-06")).fields.time.start).toBe("18:30");
+    question.querySelector<HTMLElement>("input[value=following]")?.click();
+    await press(question, /^Publish$/);
+    await says(page, "Published");
+    const starts = async (date: string) => (await eventOn(id, date)).fields.time.start;
+    expect(await starts("2026-12-30")).toBe("18:30");
+    expect(await starts("2027-01-06")).toBe("19:00");
+    expect(await starts("2027-02-03")).toBe("19:00");
+  });
+
+  it("are for more than one date when they change how it repeats", async () => {
+    const id = await published();
+    const { page } = await open(`events/${id}/2027-01-06`);
+    await choose(page, "Repeats", "Every other week on Wednesday");
+    await press(page, /^Publish$/);
+    const question = await dialog(page);
+    expect([...question.querySelectorAll("input")].map((one) => one.value)).toEqual([
+      "following",
+      "all",
+    ]);
+  });
+
+  it("leave a date that was moved on its own where it is", async () => {
+    const id = await published();
+    const { page } = await open(`events/${id}/2027-01-06`);
+    await type(page, "Date", "2027-01-07");
+    await press(page, /^Publish$/);
+    await press(await dialog(page), /^Publish$/);
+    await says(page, "Published");
+
+    const { page: again } = await open(`events/${id}/2027-01-06`);
+    expect(again.textContent).toContain("Every week on Wednesday");
+    expect(again.textContent).toContain("Thu, Jan 7Wed, Jan 13");
+    await choose(again, "Repeats", "Custom");
+    await press(again, /^Monday$/);
+    expect(field(again, "Date").value).toBe("2027-01-07");
+    await press(again, /^Publish$/);
+    const question = await dialog(again);
+    question.querySelector<HTMLElement>("input[value=following]")?.click();
+    await press(question, /^Publish$/);
+    await says(again, "Published");
+    expect(await datesIn("2026-12-27", "2027-01-16")).toEqual([
+      "2026-12-30",
+      "2027-01-07",
+      "2027-01-11",
+      "2027-01-13",
+    ]);
+  });
+
+  it("name the single dates that would lose theirs first", async () => {
+    const id = await published();
+    const { page } = await open(`events/${id}/2027-01-06`);
+    await type(page, "Where", "Gym");
+    await press(page, /^Publish$/);
+    await press(await dialog(page), /^Publish$/);
+    await says(page, "Published");
+    await closeCalendar();
+
+    const again = await open(`events/${id}/2026-12-30`);
+    await choose(again.page, "Repeats", "Every month on the 30th");
+    await press(again.page, /^Publish$/);
+    const question = await dialog(again.page);
+    question.querySelector<HTMLElement>("input[value=all]")?.click();
+    await press(question, /^Publish$/);
+    await says(again.page, "Some dates will lose their changes");
+    expect((await dialog(again.page)).textContent).toContain("Wed, Jan 6");
+    expect((await eventOn(id, "2027-01-06")).fields.place).toBe("Gym");
+
+    await press(await dialog(again.page), /^Publish anyway$/);
+    await says(again.page, "Published");
+    expect(await datesIn("2026-12-28", "2027-02-27")).toEqual(["2026-12-30", "2027-01-30"]);
+  });
+
+  it("show what someone else wrote before either is stored over the other", async () => {
+    const id = await published();
+    const { page } = await open(`events/${id}/2026-12-30`);
+    const opened = (await ask<DraftAnswer>("write", "GET", `drafts/${id}?date=2026-12-30`)).body;
+    await ask("write", "PUT", `drafts/${id}`, {
+      changes: { place: "Gym" },
+      date: "2026-12-30",
+      ready: false,
+      revision: opened.event?.revision,
+      version: null,
+    });
+    await type(page, "Where", "Chapel");
+    await says(page, "Someone else has changed this too");
+    expect(page.querySelector(".calendar-theirs")?.textContent).toContain("Gym");
+    expect((button(page, /^Publish$/) as HTMLButtonElement).disabled).toBe(true);
+
+    await press(page, /^Keep mine$/);
+    await vi.waitFor(async () =>
+      expect(await draftsNow()).toMatchObject([{ fields: { place: "Chapel" } }]),
+    );
+  });
+
+  it("say when the event itself has changed since", async () => {
+    const id = await published();
+    const { page } = await open(`events/${id}/2026-12-30`);
+    await type(page, "Where", "Gym");
+    await says(page, "Saved");
+    const { revision } = await eventOn(id, "2026-12-30");
+    const dates = { cancelled: true, date: "2027-01-06", revision, scope: "this" };
+    await ask("publish", "POST", `events/${id}/cancel`, dates);
+
+    await press(page, /^Publish$/);
+    await press(await dialog(page), /^Publish$/);
+    await says(page, "Someone else has just changed this. Look it over, then publish it.");
+    await press(page, /^Publish$/);
+    await press(await dialog(page), /^Publish$/);
+    await says(page, "Published");
+    expect((await eventOn(id, "2026-12-30")).fields.place).toBe("Gym");
+  });
+
+  it("can be thrown away", async () => {
+    const id = await published();
+    const { page } = await open(`events/${id}/2026-12-30`);
+    await type(page, "Event name", "Youth Evening");
+    await press(page, /^More$/);
+    await press(page, /^Discard changes$/);
+    await press(await dialog(page), /Discard changes/);
+    await says(page, "Changes discarded");
+    expect(await draftsNow()).toEqual([]);
+    expect((await eventOn(id, "2026-12-30")).fields.name).toBe("Youth Night");
+  });
+
+  it("are lost by nobody who leaves at once", async () => {
+    const id = await published();
+    const { page } = await open(`events/${id}/2026-12-30`);
+    await type(page, "Details", "Bring a friend.");
+    await leaveCalendar();
+    await vi.waitFor(async () =>
+      expect(await draftsNow()).toMatchObject([{ fields: { details: "Bring a friend." } }]),
+    );
+  });
+});
+
+describe("someone who may write but not publish", () => {
+  it("marks a draft ready, and takes that back", async () => {
+    const { id } = await drafted({ name: "Bake Sale" });
+    const { goTo, page } = await open(`events/${id}`, "write");
+    expect(() => button(page, /^Publish$/)).toThrow();
+    await press(page, /^Ready to publish$/);
+    await vi.waitFor(async () => expect(await draftsNow()).toMatchObject([{ ready: true }]));
+    goTo("events");
+    await vi.waitFor(() => button(page, /Bake Sale.*Ready to publish/));
+
+    await press(page, /Bake Sale/);
+    await vi.waitFor(() => button(page, /^Not ready yet$/));
+    await press(page, /^Not ready yet$/);
+    await vi.waitFor(async () => expect(await draftsNow()).toMatchObject([{ ready: false }]));
+  });
+
+  it("is offered no way to cancel or delete a published event", async () => {
+    const id = await published();
+    const { goTo, page } = await open("", "write");
+    await press(page, /Youth Night/);
+    await vi.waitFor(() => button(page, /^Edit$/));
+    expect(() => button(page, /^More$/)).toThrow();
+    goTo(`events/${id}/2026-12-30`);
+    await shows(page, "input");
+    expect(() => button(page, /^More$/)).toThrow();
+  });
+});
+
+describe("someone who may only read", () => {
+  it("sees an event at its address, and no draft", async () => {
+    const id = await published({ details: "Games and worship." });
+    const { goTo, page } = await open(`events/${id}/2026-12-30`, "read");
+    await says(page, "Games and worship.");
+    expect(page.querySelector("input")).toBeNull();
+    expect(() => button(page, /^Edit$|^More$/)).toThrow();
+
+    goTo(`events/${(await drafted({ name: "Secret" })).id}`);
+    await says(page, "This event isn't here any more");
+    goTo("");
+    await vi.waitFor(() => button(page, /Youth Night/));
+    expect(page.querySelector(".calendar-day__empty")).toBeNull();
+    expect(() => button(page, /New event/)).toThrow();
+  });
+});
+
+describe("cancelling and deleting", () => {
+  const choice = async (page: HTMLElement, name: RegExp, action: RegExp, scope: string) => {
+    await press(page, name);
+    await vi.waitFor(() =>
+      expect((button(page, /^More$/) as HTMLButtonElement).disabled).toBe(false),
+    );
+    await press(page, /^More$/);
+    await press(page, action);
+    const question = await dialog(page);
+    question.querySelector<HTMLElement>(`input[value=${scope}]`)?.click();
+    await press(question, action);
+  };
+
+  it("crosses out one date, and brings it back", async () => {
+    await published({ date: "2026-12-16" });
+    const { page } = await open("");
+    await choice(page, /Youth Night/, /^Cancel event$/, "this");
+    await vi.waitFor(() => button(page, /Youth Night, cancelled/));
+    const december = ["2026-12-13", "2026-12-31"] as const;
+    expect(await datesIn(...december)).toEqual([
+      "2026-12-16 cancelled",
+      "2026-12-23",
+      "2026-12-30",
+    ]);
+
+    await choice(page, /Youth Night, cancelled/, /^Bring back$/, "this");
+    await vi.waitFor(async () =>
+      expect(await datesIn(...december)).toEqual(["2026-12-16", "2026-12-23", "2026-12-30"]),
+    );
+  });
+
+  it("deletes this and the following dates, and undoes it", async () => {
+    const id = await published({ date: "2026-12-16" });
+    const { page } = await open(`events/${id}/2026-12-23`);
+    await press(page, /^More$/);
+    await press(page, /^Delete event$/);
+    const question = await dialog(page);
+    question.querySelector<HTMLElement>("input[value=following]")?.click();
+    await press(question, /^Delete event$/);
+    await says(page, "Event deleted");
+    expect(page.querySelector("h1")?.textContent).toBe("Events");
+    const winter = ["2026-12-13", "2027-01-08"] as const;
+    expect(await datesIn(...winter)).toEqual(["2026-12-16"]);
+
+    await press(page, /^Undo$/);
+    await vi.waitFor(async () => expect(await datesIn(...winter)).toHaveLength(4));
+  });
+
+  it("asks nothing about an event with one date, which Undo brings back", async () => {
+    await published({ name: "Carols", rule: null });
+    const { page } = await open("");
+    await press(page, /Carols/);
+    await vi.waitFor(() =>
+      expect((button(page, /^More$/) as HTMLButtonElement).disabled).toBe(false),
+    );
+    await press(page, /^More$/);
+    await press(page, /^Delete event$/);
+    await says(page, "Event deleted");
+    await vi.waitFor(() => expect(() => button(page, /Carols/)).toThrow());
+    await press(page, /^Undo$/);
+    await vi.waitFor(() => button(page, /Carols/));
+  });
+
+  it("does nothing to an event that is no longer what it was", async () => {
+    const id = await published({ date: "2026-12-16" });
+    const { page } = await open("");
+    await press(page, /Youth Night/);
+    await vi.waitFor(() =>
+      expect((button(page, /^More$/) as HTMLButtonElement).disabled).toBe(false),
+    );
+    const { revision } = await eventOn(id, "2026-12-16");
+    const dates = { cancelled: true, date: "2026-12-30", revision, scope: "this" };
+    await ask("publish", "POST", `events/${id}/cancel`, dates);
+    await press(page, /^More$/);
+    await press(page, /^Delete event$/);
+    await press(await dialog(page), /^Delete event$/);
+    await says(page, "Someone else has just changed this event. Look at it again first.");
+    expect(await datesIn("2026-12-13", "2026-12-31")).toHaveLength(3);
+  });
+});

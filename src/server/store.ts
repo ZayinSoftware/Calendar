@@ -227,8 +227,14 @@ function matches(search: string | undefined): SQL | undefined {
   return or(inTable(eventParts), inTable(eventDates));
 }
 
-export async function insertDraftEvent(transaction: Database, id: string): Promise<void> {
-  await transaction.insert(events).values({ id, state: "draft" });
+/** Whether it was new. An event that has this id already is left as it is. */
+export async function insertDraftEvent(transaction: Database, id: string): Promise<boolean> {
+  const inserted = await transaction
+    .insert(events)
+    .values({ id, state: "draft" })
+    .onConflictDoNothing()
+    .returning({ id: events.id });
+  return inserted.length > 0;
 }
 
 /** Writes an event's schedule and its next revision, in the transaction that locked it. The event is

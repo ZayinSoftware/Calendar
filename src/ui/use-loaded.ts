@@ -15,18 +15,19 @@ export interface Loaded<T> {
  *
  * An answer is kept, so going back to it shows it at once, and is asked for again each time, because
  * someone else may have changed something. So is the one on screen whenever this tab is looked at again.
- * `load` must keep its identity between renders.
+ * `load` must keep its identity between renders. A new `changes` asks again too.
  */
 export function useLoaded<T>(
   key: string,
   load: (key: string, signal: AbortSignal) => Promise<T>,
+  changes = 0,
 ): Loaded<T> {
   const [answers, setAnswers] = useState<ReadonlyMap<string, T>>(new Map());
   const [failedKey, setFailedKey] = useState<string>();
   const [round, setRound] = useState(0);
   const reload = useCallback(() => setRound((count) => count + 1), []);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new round asks again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new round or change asks again.
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -47,7 +48,7 @@ export function useLoaded<T>(
       },
     );
     return () => controller.abort();
-  }, [key, load, round]);
+  }, [changes, key, load, round]);
 
   useEffect(() => {
     const onChange = () => {

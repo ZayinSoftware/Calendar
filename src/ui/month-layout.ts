@@ -1,7 +1,12 @@
 import type { DraftSummary, ShownOccurrence } from "../shared/api.js";
 import { dayOf, type IsoDate } from "../shared/dates.js";
-import { compareOccurrences, lastDayOf, occurrencesBetween, scheduleOf } from "../shared/event.js";
-import { lastDateOf, readRule } from "../shared/rule.js";
+import {
+  compareOccurrences,
+  lastDateIn,
+  lastDayOf,
+  occurrencesBetween,
+  scheduleOf,
+} from "../shared/event.js";
 
 /** What the month shows: a published event on one date, or a new event nobody has published yet. */
 export interface ShownEvent extends ShownOccurrence {
@@ -26,8 +31,7 @@ export function draftEvents(
   return drafts
     .filter(({ published }) => !published)
     .flatMap(({ fields, id }) => {
-      const last =
-        fields.rule === null ? fields.date : lastDateOf(readRule(fields.rule), fields.date);
+      const last = lastDateIn(fields);
       return last === undefined
         ? []
         : occurrencesBetween(scheduleOf(fields, last), from, to).map((occurrence) => ({

@@ -23,9 +23,10 @@ Calendar is being built one pull request at a time. What is here now:
 - two [decision records](docs/architecture/decisions/README.md): how an event is kept, and how church
   time and repeats work;
 - the dates engine, and every route the pages need;
-- the month, an event's details, and the Events page.
+- the month, an event's details, and the Events page;
+- the editor, which saves as you type, with publishing, cancelling, and deleting with Undo.
 
-Nothing can be written from the pages yet: the editor comes next.
+It has not run in a real Ekklesia yet: that comes next.
 
 ## What it declares
 
@@ -52,10 +53,11 @@ request and answer.
 
 | Route | Permission | What it does |
 | --- | --- | --- |
+| `GET /church` | read | what day it is at the church |
 | `GET /occurrences?from=&to=` | read | every date in a range of up to 62 days, or in the month it is now |
 | `GET /events?list=&search=&after=` | read | events coming up, or past ones a page at a time |
 | `GET /events/:eventId?date=` | read | one event, on one of its dates |
-| `GET /drafts`, `POST /drafts` | write | every draft; a new event |
+| `GET /drafts`, `POST /drafts` | write | every draft; a new event, with the id its page chose |
 | `GET`, `PUT`, or `DELETE /drafts/:eventId` | write | open, save, or discard one draft |
 | `POST /drafts/:eventId/restore` | write | undo discarding a draft |
 | `POST /events/:eventId/publish` | publish | publish a draft: for this date, this and following, or all |
