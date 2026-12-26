@@ -1,0 +1,78 @@
+{
+  "manifestVersion": 10,
+  "id": "calendar",
+  "name": "Calendar",
+  "description": "A church's calendar: one-time and repeating events, public or internal.",
+  "version": "0.1.0",
+  "compatibility": {
+    "platform": ">=0.2.12 <0.3.0",
+    "moduleSdk": ">=0.2.6 <0.3.0"
+  },
+  "database": {
+    "abi": 1
+  },
+  "capabilities": [
+    {
+      "id": "calendar.records",
+      "version": "1.0.0"
+    }
+  ],
+  "permissions": [
+    {
+      "id": "calendar.records.read",
+      "baseline": "restricted",
+      "description": "Read calendar records.",
+      "protection": "internal"
+    },
+    {
+      "id": "calendar.display.view",
+      "baseline": "restricted",
+      "description": "View the calendar full-screen display.",
+      "protection": "internal"
+    }
+  ],
+  "configuration": [
+    {
+      "key": "greeting",
+      "type": "string",
+      "default": "Hello",
+      "maxLength": 120,
+      "description": "Prefix this module puts in front of a record value."
+    }
+  ],
+  "contributions": [
+    {
+      "id": "calendar.summary-card",
+      "version": "1.0.0",
+      "capability": "calendar-host.summary-card",
+      "capabilityRange": "^1.0.0",
+      "artifact": "./dist/contributions/summary-card/index.js",
+      "description": "Renders this module's record summary inside a host module's own screen."
+    }
+  ],
+  "navigation": {
+    "icon": "clipboard-list",
+    "pages": [
+      {
+        "id": "records",
+        "label": "Records",
+        "path": "records"
+      },
+      {
+        "id": "about",
+        "label": "About",
+        "path": "about"
+      }
+    ]
+  },
+  "entrypoints": {
+    "server": "./dist/server/index.js",
+    "schema": "./dist/schema/index.js",
+    "migrations": "./drizzle",
+    "ui": "./dist/ui/index.js",
+    "display": {
+      "artifact": "./dist/display/index.js",
+      "permission": "calendar.display.view"
+    }
+  }
+}

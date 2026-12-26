@@ -1,0 +1,10 @@
+# Code owners. The `main` ruleset requires a code owner's approval, so the maintainer's approval is the
+# one that counts, whoever opens a pull request (the automation account opens agent pull requests).
+#
+# The last matching pattern wins. The line after `*` names the maintainer again for this file, so a
+# later, broader `*` rule cannot take it away. Release files join this list in the pull request that
+# adds them.
+
+* @jpeet1218
+
+/.github/CODEOWNERS @jpeet1218
