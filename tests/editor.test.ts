@@ -495,6 +495,28 @@ describe("cancelling and deleting", () => {
     await vi.waitFor(async () => expect(await datesIn(...winter)).toHaveLength(4));
   });
 
+  it("keeps a place for the keyboard when what it was on is gone", async () => {
+    await published({ name: "Carols", rule: null });
+    const { page } = await open("");
+    const chip = await vi.waitFor(() => button(page, /Carols/));
+    chip.focus();
+    chip.click();
+    await vi.waitFor(() =>
+      expect((button(page, /^More$/) as HTMLButtonElement).disabled).toBe(false),
+    );
+    await press(page, /^More$/);
+    await press(page, /^Delete event$/);
+    await says(page, "Event deleted");
+    const focused = () => (page.getRootNode() as ShadowRoot).activeElement;
+    await vi.waitFor(() => expect(focused()?.tagName).toBe("H1"));
+
+    const undo = button(page, /^Undo$/);
+    undo.focus();
+    undo.click();
+    await vi.waitFor(() => button(page, /Carols/));
+    expect(focused()?.tagName).toBe("H1");
+  });
+
   it("asks nothing about an event with one date, which Undo brings back", async () => {
     await published({ name: "Carols", rule: null });
     const { page } = await open("");

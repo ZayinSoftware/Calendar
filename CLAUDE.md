@@ -61,6 +61,7 @@ status and cross-reference corrections; a changed decision gets a new ADR that s
 pnpm install --frozen-lockfile
 pnpm verify
 pnpm package                # needs a commit; writes build/module-package/
+bash ci/fetch-platform.sh && bash ci/integration.sh     # needs Docker and the package
 ```
 
 `tests/support/database.ts` gives a test a real, empty PostgreSQL with this module's migrations: inside
@@ -69,4 +70,5 @@ once. Whatever changes a schedule or a draft is also tested in `tests/two-writer
 only where `CALENDAR_TEST_POSTGRES` names a server, as CI does: run it there before relying on a change
 to locking. `src/server/changes.ts` is checked against a plain list of dates with random changes; extend
 that check with any new kind of change. A passing unit test is not evidence that a browser behaviour
-works. This repository has no integration job yet; `README.md` says what to add before relying on one.
+works. `ci/calendar-in-ekklesia.mjs` runs in a real browser inside a real Ekklesia: add to it what only
+that can show, and keep it short, because it runs five times.
