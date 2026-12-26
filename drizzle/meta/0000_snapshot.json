@@ -1,11 +1,336 @@
 {
-  "id": "253ea4cd-faee-4471-a14c-67187c207392",
+  "id": "5680885b-9724-4c1d-a3a5-44c3ea452245",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
-    "public.calendar_records": {
-      "name": "calendar_records",
+    "public.calendar_event_dates": {
+      "name": "calendar_event_dates",
+      "schema": "",
+      "columns": {
+        "event_id": {
+          "name": "event_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "original_date": {
+          "name": "original_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "date": {
+          "name": "date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "all_day": {
+          "name": "all_day",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "start_time": {
+          "name": "start_time",
+          "type": "time(0)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "minutes": {
+          "name": "minutes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "place": {
+          "name": "place",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "visibility": {
+          "name": "visibility",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "details": {
+          "name": "details",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cancelled": {
+          "name": "cancelled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deleted_in": {
+          "name": "deleted_in",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "calendar_event_dates_event_id_calendar_events_id_fk": {
+          "name": "calendar_event_dates_event_id_calendar_events_id_fk",
+          "tableFrom": "calendar_event_dates",
+          "tableTo": "calendar_events",
+          "columnsFrom": ["event_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "calendar_event_dates_pk": {
+          "name": "calendar_event_dates_pk",
+          "columns": ["event_id", "original_date"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "calendar_event_dates_time_check": {
+          "name": "calendar_event_dates_time_check",
+          "value": "case when \"calendar_event_dates\".\"all_day\" is null then \"calendar_event_dates\".\"start_time\" is null and \"calendar_event_dates\".\"minutes\" is null when \"calendar_event_dates\".\"all_day\" then \"calendar_event_dates\".\"start_time\" is null and \"calendar_event_dates\".\"minutes\" is not null and \"calendar_event_dates\".\"minutes\" > 0 and \"calendar_event_dates\".\"minutes\" % 1440 = 0 else \"calendar_event_dates\".\"start_time\" is not null and \"calendar_event_dates\".\"minutes\" is not null and \"calendar_event_dates\".\"minutes\" between 0 and 1439 end"
+        },
+        "calendar_event_dates_name_check": {
+          "name": "calendar_event_dates_name_check",
+          "value": "length(btrim(\"calendar_event_dates\".\"name\")) > 0"
+        },
+        "calendar_event_dates_visibility_check": {
+          "name": "calendar_event_dates_visibility_check",
+          "value": "\"calendar_event_dates\".\"visibility\" in ('public', 'internal')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.calendar_event_drafts": {
+      "name": "calendar_event_drafts",
+      "schema": "",
+      "columns": {
+        "event_id": {
+          "name": "event_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "from_date": {
+          "name": "from_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "from_revision": {
+          "name": "from_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "changes": {
+          "name": "changes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ready": {
+          "name": "ready",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "calendar_event_drafts_event_id_calendar_events_id_fk": {
+          "name": "calendar_event_drafts_event_id_calendar_events_id_fk",
+          "tableFrom": "calendar_event_drafts",
+          "tableTo": "calendar_events",
+          "columnsFrom": ["event_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "calendar_event_drafts_from_check": {
+          "name": "calendar_event_drafts_from_check",
+          "value": "(\"calendar_event_drafts\".\"from_date\" is null) = (\"calendar_event_drafts\".\"from_revision\" is null)"
+        },
+        "calendar_event_drafts_changes_check": {
+          "name": "calendar_event_drafts_changes_check",
+          "value": "jsonb_typeof(\"calendar_event_drafts\".\"changes\") = 'object'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.calendar_event_parts": {
+      "name": "calendar_event_parts",
+      "schema": "",
+      "columns": {
+        "event_id": {
+          "name": "event_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "start_date": {
+          "name": "start_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_date": {
+          "name": "last_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rule": {
+          "name": "rule",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "all_day": {
+          "name": "all_day",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "start_time": {
+          "name": "start_time",
+          "type": "time(0)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "minutes": {
+          "name": "minutes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "place": {
+          "name": "place",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "visibility": {
+          "name": "visibility",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "details": {
+          "name": "details",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cancelled": {
+          "name": "cancelled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "deleted_in": {
+          "name": "deleted_in",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "calendar_event_parts_event_id_calendar_events_id_fk": {
+          "name": "calendar_event_parts_event_id_calendar_events_id_fk",
+          "tableFrom": "calendar_event_parts",
+          "tableTo": "calendar_events",
+          "columnsFrom": ["event_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "calendar_event_parts_key": {
+          "name": "calendar_event_parts_key",
+          "nullsNotDistinct": true,
+          "columns": ["event_id", "start_date", "deleted_in"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "calendar_event_parts_dates_check": {
+          "name": "calendar_event_parts_dates_check",
+          "value": "\"calendar_event_parts\".\"last_date\" >= \"calendar_event_parts\".\"start_date\""
+        },
+        "calendar_event_parts_rule_check": {
+          "name": "calendar_event_parts_rule_check",
+          "value": "\"calendar_event_parts\".\"rule\" is not null or (\"calendar_event_parts\".\"last_date\" is not null and \"calendar_event_parts\".\"last_date\" = \"calendar_event_parts\".\"start_date\")"
+        },
+        "calendar_event_parts_time_check": {
+          "name": "calendar_event_parts_time_check",
+          "value": "case when \"calendar_event_parts\".\"all_day\" then \"calendar_event_parts\".\"start_time\" is null and \"calendar_event_parts\".\"minutes\" > 0 and \"calendar_event_parts\".\"minutes\" % 1440 = 0 else \"calendar_event_parts\".\"start_time\" is not null and \"calendar_event_parts\".\"minutes\" between 0 and 1439 end"
+        },
+        "calendar_event_parts_name_check": {
+          "name": "calendar_event_parts_name_check",
+          "value": "length(btrim(\"calendar_event_parts\".\"name\")) > 0"
+        },
+        "calendar_event_parts_visibility_check": {
+          "name": "calendar_event_parts_visibility_check",
+          "value": "\"calendar_event_parts\".\"visibility\" in ('public', 'internal')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.calendar_events": {
+      "name": "calendar_events",
       "schema": "",
       "columns": {
         "id": {
@@ -14,19 +339,117 @@
           "primaryKey": true,
           "notNull": true
         },
-        "value": {
-          "name": "value",
+        "state": {
+          "name": "state",
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "first_day": {
+          "name": "first_day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_day": {
+          "name": "last_day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "published_at": {
+          "name": "published_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "calendar_events_days_idx": {
+          "name": "calendar_events_days_idx",
+          "columns": [
+            {
+              "expression": "state",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "last_day",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "first_day",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "calendar_events_state_check": {
+          "name": "calendar_events_state_check",
+          "value": "\"calendar_events\".\"state\" in ('draft', 'published', 'deleted')"
+        },
+        "calendar_events_revision_check": {
+          "name": "calendar_events_revision_check",
+          "value": "\"calendar_events\".\"revision\" > 0"
+        },
+        "calendar_events_published_check": {
+          "name": "calendar_events_published_check",
+          "value": "\"calendar_events\".\"state\" <> 'published' or (\"calendar_events\".\"published_at\" is not null and \"calendar_events\".\"first_day\" is not null)"
+        },
+        "calendar_events_draft_check": {
+          "name": "calendar_events_draft_check",
+          "value": "\"calendar_events\".\"state\" <> 'draft' or \"calendar_events\".\"published_at\" is null"
+        },
+        "calendar_events_deleted_check": {
+          "name": "calendar_events_deleted_check",
+          "value": "(\"calendar_events\".\"state\" = 'deleted') = (\"calendar_events\".\"deleted_at\" is not null)"
+        },
+        "calendar_events_days_check": {
+          "name": "calendar_events_days_check",
+          "value": "\"calendar_events\".\"last_day\" >= \"calendar_events\".\"first_day\""
+        }
+      },
       "isRLSEnabled": false
     }
   },
