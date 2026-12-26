@@ -4,14 +4,5 @@
     "noEmit": true,
     "types": []
   },
-  "include": [
-    "src/module-styles.d.ts",
-    "src/version.ts",
-    "src/ui/**/*.tsx",
-    "src/ui/**/*.ts",
-    "src/display/**/*.tsx",
-    "src/display/**/*.ts",
-    "src/contributions/**/*.tsx",
-    "src/contributions/**/*.ts"
-  ]
+  "include": ["src/module-styles.d.ts", "src/version.ts", "src/ui/**/*.tsx", "src/ui/**/*.ts"]
 }

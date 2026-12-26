@@ -11,57 +11,48 @@
   "database": {
     "abi": 1
   },
-  "capabilities": [
-    {
-      "id": "calendar.records",
-      "version": "1.0.0"
-    }
-  ],
   "permissions": [
     {
-      "id": "calendar.records.read",
+      "id": "calendar.events.read",
       "baseline": "restricted",
-      "description": "Read calendar records.",
+      "description": "See published events, including internal ones.",
       "protection": "internal"
     },
     {
-      "id": "calendar.display.view",
+      "id": "calendar.events.write",
       "baseline": "restricted",
-      "description": "View the calendar full-screen display.",
-      "protection": "internal"
+      "description": "See drafts, and make, change, and delete them.",
+      "protection": "internal",
+      "implies": ["calendar.events.read"]
+    },
+    {
+      "id": "calendar.events.publish",
+      "baseline": "restricted",
+      "description": "Publish events, and change, cancel, or delete published ones.",
+      "protection": "internal",
+      "implies": ["calendar.events.write"]
     }
   ],
   "configuration": [
     {
-      "key": "greeting",
+      "key": "timezone",
       "type": "string",
-      "default": "Hello",
-      "maxLength": 120,
-      "description": "Prefix this module puts in front of a record value."
-    }
-  ],
-  "contributions": [
-    {
-      "id": "calendar.summary-card",
-      "version": "1.0.0",
-      "capability": "calendar-host.summary-card",
-      "capabilityRange": "^1.0.0",
-      "artifact": "./dist/contributions/summary-card/index.js",
-      "description": "Renders this module's record summary inside a host module's own screen."
+      "default": "America/Chicago",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The church's time zone, as an IANA name. Every event's times are read in it."
     }
   ],
   "navigation": {
-    "icon": "clipboard-list",
+    "icon": "calendar-days",
+    "landingLabel": "Month",
+    "landingIcon": "calendar-days",
     "pages": [
       {
-        "id": "records",
-        "label": "Records",
-        "path": "records"
-      },
-      {
-        "id": "about",
-        "label": "About",
-        "path": "about"
+        "id": "events",
+        "label": "Events",
+        "icon": "list-checks",
+        "path": "events"
       }
     ]
   },
@@ -69,10 +60,6 @@
     "server": "./dist/server/index.js",
     "schema": "./dist/schema/index.js",
     "migrations": "./drizzle",
-    "ui": "./dist/ui/index.js",
-    "display": {
-      "artifact": "./dist/display/index.js",
-      "permission": "calendar.display.view"
-    }
+    "ui": "./dist/ui/index.js"
   }
 }

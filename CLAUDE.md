@@ -16,10 +16,9 @@ this repository must follow them, not restate them differently. Product directio
 its [`docs/product/`](https://github.com/ZayinSoftware/Ekklesia/tree/main/docs/product): read it there
 and do not copy it here.
 
-**Only the starting files are here so far**, made from
-[Ekklesia-Module-Template](https://github.com/ZayinSoftware/Ekklesia-Module-Template). The records
-page, the About page, the display, the summary card, and the first migration are the template's
-example, to be replaced.
+`README.md` says what is built so far. `docs/architecture/decisions/` holds Calendar's own ADRs: read
+them before changing how events, dates, repeats, or drafts work. Accepted ADRs are immutable except for
+status and cross-reference corrections; a changed decision gets a new ADR that supersedes the old one.
 
 ## Rules for every change
 
@@ -30,9 +29,12 @@ example, to be replaced.
 - **The module reads nothing from its surroundings.** No environment variable, no database client,
   no object-storage configuration, no hardcoded Ekklesia URL, no socket of its own. Everything comes
   through the host's context.
-- **Migrations are forward-only.** Never edit a shipped migration. The template's example migration is
-  replaced, not extended, before the first release. A schema change is a new
+- **Migrations are forward-only.** Never edit a migration that is on `main`. A schema change is a new
   generated migration with its entry in `drizzle/meta/_ekklesia.json`.
+- **Event times have no offset.** An event keeps the church's own date and clock time (ADR 0002). Never
+  store one as an exact moment, and never read the server's or the browser's time zone for one.
+- **Drafts stay behind Write.** A route that someone with only Read can call never returns a draft, or
+  says that one exists (ADR 0001).
 - **The UI belongs inside the host.** Pages are declared in the manifest; no tab strip for them, no
   router, no `window.history`. Colours come from the shared design tokens. No browser-native
   dialogs. Normal user-facing text does not hardcode the product name.
@@ -61,5 +63,7 @@ pnpm verify
 pnpm package                # needs a commit; writes build/module-package/
 ```
 
-A passing unit test is not evidence that a browser or database behaviour works. This repository
-has no integration job yet; `README.md` says what to add before relying on one.
+`tests/support/database.ts` gives a test a real, empty PostgreSQL with this module's migrations, inside
+the test process. It runs one transaction at a time, so it proves nothing about two people saving at
+once, and a passing unit test is not evidence that a browser behaviour works. This repository has no
+integration job yet; `README.md` says what to add before relying on one.

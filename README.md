@@ -16,10 +16,30 @@ module package.
 
 ## Status
 
-Only the starting files are here, made from the
-[module template](https://github.com/ZayinSoftware/Ekklesia-Module-Template). The screens, the table,
-the route, and the contribution are still the template's example, and are replaced as Calendar is
-built.
+Calendar is being built one pull request at a time. What is here now:
+
+- the manifest: its permissions, its one setting, and its two Dashboard pages;
+- the four tables, in one migration;
+- two [decision records](docs/architecture/decisions/README.md): how an event is kept, and how church
+  time and repeats work.
+
+The pages are empty, and there are no routes yet.
+
+## What it declares
+
+| Permission | Lets someone |
+| --- | --- |
+| `calendar.events.read` | see published events, including internal ones |
+| `calendar.events.write` | also see drafts, and make, change, and delete them |
+| `calendar.events.publish` | also publish events, and change, cancel, or delete published ones |
+
+Each includes the one before.
+
+| Setting | Meaning |
+| --- | --- |
+| `timezone` | the church's time zone, as an IANA name such as `America/Chicago` |
+
+Its Dashboard pages are **Month**, which Calendar opens on, and **Events**.
 
 ## Commands
 
@@ -30,7 +50,7 @@ and **pnpm** at the version `packageManager` pins, through Corepack.
 pnpm install --frozen-lockfile
 pnpm lint        # Biome, with this repository's biome.json
 pnpm typecheck   # the server, browser, and browser-test projects
-pnpm test        # Vitest
+pnpm test        # Vitest, with a real PostgreSQL inside the test process (PGlite); no Docker
 pnpm build       # tsc, then the module UI build of every declared artifact
 pnpm validate    # after build: the built module and its migrations, as Ekklesia reads them
 pnpm verify      # all five, in that order
@@ -49,8 +69,9 @@ new module trips over. Ekklesia refuses a package whose files disagree about its
 
 ## What is not here yet
 
-- **An integration job.** Unit tests passing is not evidence that a browser or a real database behaves.
-  Signage's `ci/integration.sh` is the worked example.
+- **An integration job.** The tests run the migration and its constraints in PostgreSQL, but nothing
+  here yet runs Calendar inside Ekklesia, in a browser, or with two people saving at once. Signage's
+  `ci/integration.sh` is the worked example.
 - **A release workflow.** Signage's `Release Signage` workflow is the worked example.
 
 ## License

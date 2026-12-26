@@ -1,273 +1,89 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import type { ModuleDatabaseExecutor } from "@ekklesia/module-database";
 import {
-  ANONYMOUS_PRINCIPAL,
-  type CapabilityId,
-  createModuleAuthorizationRecorder,
-  EMPTY_MODULE_CONFIGURATION,
-  EMPTY_MODULE_STORAGE,
-  type ModuleConfiguration,
-  type ModuleRouteDefinitionInput,
-  type ModuleRouteHandlerContext,
-  type ModuleRuntimeServices,
+  moduleManifestNavigation,
   parseDrizzleMigrationJournal,
   parseModuleManifest,
   parseModuleMigrationPolicy,
-  type RegisteredCapability,
 } from "@ekklesia/module-sdk";
-import { getTableConfig } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 import moduleSchema from "../src/schema/index.js";
-import { records } from "../src/schema/tables.js";
-import moduleRuntime, { recordsCapability } from "../src/server/index.js";
-import { MODULE_VERSION } from "../src/version.js";
 
-/** A small ABI-v1 executor — no PostgreSQL required for this unit test, which proves the template's
- * module-side Drizzle adapter compiles its query to SQL and shapes the positional result. */
-function fakeModuleDatabase(
-  rows: readonly { id: string; value: string }[],
-): ModuleDatabaseExecutor {
-  return Object.freeze({
-    abiVersion: 1,
-    query: async () => ({
-      command: "SELECT",
-      fields: [
-        { name: "id", typeOid: 2950 },
-        { name: "value", typeOid: 25 },
-      ],
-      rowCount: rows.length,
-      rows: rows.map((row) => [row.id, row.value]),
-    }),
-    transaction: async () => {
-      throw new Error("The calendar read does not start a transaction.");
-    },
-  }) as unknown as ModuleDatabaseExecutor;
+/** What Calendar declares to Ekklesia. `identity.test.ts` checks that every file agrees on its id and
+ * version. */
+
+const read = (relative: string) => readFile(new URL(`../${relative}`, import.meta.url));
+
+async function readJson(relative: string): Promise<unknown> {
+  return JSON.parse((await read(relative)).toString("utf8")) as unknown;
 }
 
-async function registerAndCaptureRoutes(): Promise<{
-  provided: Map<CapabilityId, unknown>;
-  routes: ModuleRouteDefinitionInput<ModuleDatabaseExecutor>[];
-}> {
-  const provided = new Map<CapabilityId, unknown>();
-  const routes: ModuleRouteDefinitionInput<ModuleDatabaseExecutor>[] = [];
-  await moduleRuntime.register?.({
-    // The template declares no configuration, so it receives an empty snapshot — proof that a
-    // backend module needing no settings stays exactly as simple as it was (ADR 0029).
-    config: EMPTY_MODULE_CONFIGURATION,
-    capabilities: {
-      provide(capabilityId, implementation) {
-        provided.set(capabilityId, implementation);
-      },
-      resolve(_capabilityId: CapabilityId): RegisteredCapability | undefined {
-        return undefined;
-      },
-    },
-    http: {
-      route(definition) {
-        routes.push(definition);
-      },
-    },
-    moduleId: "calendar",
-    // The template deliberately declares no realtime channel, proving modules opt in rather than
-    // receiving a mandatory feature-specific scaffold.
-    realtime: { channel: () => undefined },
-  });
-  return { provided, routes };
-}
+const manifest = parseModuleManifest(await readJson("ekklesia.module.json"));
 
-describe("module template", () => {
-  it("ships a valid product manifest with independently declared primary and display UI", async () => {
-    const manifestUrl = new URL("../ekklesia.module.json", import.meta.url);
-    const manifestInput = JSON.parse(await readFile(manifestUrl, "utf8")) as unknown;
-    const manifest = parseModuleManifest(manifestInput);
+describe("manifest", () => {
+  it("declares three permissions, each including the one before", () => {
+    const permission = (id: string, implies: readonly string[]) =>
+      expect.objectContaining({ baseline: "restricted", id, implies, protection: "internal" });
 
-    expect(manifest.id).toBe("calendar");
-    expect(manifest.database).toEqual({ abi: 1 });
-    expect(manifest.capabilities).toEqual([{ id: "calendar.records", version: "1.0.0" }]);
-    // Manifest version 10: every permission is classified. Both are `internal`, the level of
-    // ordinary church data; a protected level would be refused by Core today (ADR 0078).
-    expect(manifest.manifestVersion).toBe(10);
     expect(manifest.permissions).toEqual([
-      {
-        id: "calendar.records.read",
-        baseline: "restricted",
-        description: "Read calendar records.",
-        implies: [],
-        protection: "internal",
-        relationshipGrantable: false,
-        scopes: [],
-      },
-      {
-        id: "calendar.display.view",
-        baseline: "restricted",
-        description: "View the calendar full-screen display.",
-        implies: [],
-        protection: "internal",
-        relationshipGrantable: false,
-        scopes: [],
-      },
+      permission("calendar.events.read", []),
+      permission("calendar.events.write", ["calendar.events.read"]),
+      permission("calendar.events.publish", ["calendar.events.write"]),
     ]);
-    // The template declares **no** logical storage bucket, deliberately. Since ADR 0030 a declared
-    // bucket is a real requirement: a module that declares one is blocked on an installation with no
-    // object-storage provider. A starting point that could not run without S3 configured would be a
-    // poor starting point, so storage is something a module author opts into.
-    expect(manifest.storage.buckets).toEqual([]);
-    expect(manifest.entrypoints.schema).toBe("./dist/schema/index.js");
-    expect(manifest.entrypoints.migrations).toBe("./drizzle");
-    expect(manifest.entrypoints.ui).toBe("./dist/ui/index.js");
-    expect(manifest.entrypoints.display).toEqual({
-      artifact: "./dist/display/index.js",
-      permission: "calendar.display.view",
+  });
+
+  it("opens on Month and lists Events beside it", () => {
+    expect(moduleManifestNavigation(manifest)).toEqual({
+      icon: "calendar-days",
+      landingIcon: "calendar-days",
+      landingLabel: "Month",
+      pages: [{ icon: "list-checks", id: "events", label: "Events", path: "events" }],
     });
   });
 
-  it("packages a generated stable Drizzle migration and matching policy", async () => {
-    const [journalInput, policyInput, packageInput, sql] = await Promise.all([
-      readFile(new URL("../drizzle/meta/_journal.json", import.meta.url), "utf8"),
-      readFile(new URL("../drizzle/meta/_ekklesia.json", import.meta.url), "utf8"),
-      readFile(new URL("../package.json", import.meta.url), "utf8"),
-      readFile(new URL("../drizzle/0000_initial.sql", import.meta.url)),
+  it("asks for the church's time zone and nothing else", () => {
+    expect(manifest.configuration).toEqual([
+      expect.objectContaining({ default: "America/Chicago", key: "timezone", type: "string" }),
     ]);
-    const journal = parseDrizzleMigrationJournal(JSON.parse(journalInput) as unknown);
-    const policy = parseModuleMigrationPolicy(JSON.parse(policyInput) as unknown);
-    const packageJson = JSON.parse(packageInput) as {
-      devDependencies?: Record<string, string>;
-      files?: string[];
-    };
+  });
+
+  it("needs a database, and no storage, other module, or display", () => {
+    expect(manifest.database).toEqual({ abi: 1 });
+    expect(manifest.storage.buckets).toEqual([]);
+    expect(manifest.capabilities).toEqual([]);
+    expect(manifest.contributions).toEqual([]);
+    expect(manifest.entrypoints.display).toBeUndefined();
+  });
+});
+
+describe("migrations", () => {
+  it("has one policy entry for each generated migration", async () => {
+    const journal = parseDrizzleMigrationJournal(await readJson("drizzle/meta/_journal.json"));
+    const policy = parseModuleMigrationPolicy(await readJson("drizzle/meta/_ekklesia.json"));
 
     expect(journal.entries.map((entry) => entry.tag)).toEqual(["0000_initial"]);
-    expect(policy).toMatchObject({
-      moduleId: "calendar",
-      entries: [{ tag: "0000_initial", destructive: { mode: "none" } }],
-    });
-    expect(packageJson.devDependencies?.["drizzle-kit"]).toBe("0.31.10");
-    expect(packageJson.files).toContain("drizzle");
-    expect(createHash("sha256").update(sql).digest("hex")).toBe(
-      "96f4835b1f844c14b20fda4ccb8adce04822bc17914b343fa60ec6601df2fded",
-    );
-    expect(sql.toString("utf8")).toContain('CREATE TABLE "calendar_records"');
+    expect(policy.entries).toMatchObject([{ destructive: { mode: "none" }, tag: "0000_initial" }]);
   });
 
-  it("exports the typed runtime definition used by the compiled server entrypoint, registering its one calendar route database-free", async () => {
-    const { provided, routes } = await registerAndCaptureRoutes();
+  it("never changes a migration once it is written", async () => {
+    const checksum = createHash("sha256")
+      .update(await read("drizzle/0000_initial.sql"))
+      .digest("hex");
 
-    expect(moduleRuntime).toMatchObject({
-      database: { abi: 1 },
-      id: "calendar",
-      version: MODULE_VERSION,
-    });
-    expect(provided.get("calendar.records")).toBe(recordsCapability);
-    expect(routes).toHaveLength(1);
-    expect(routes[0]).toMatchObject({
-      method: "GET",
-      path: "/records",
-      permission: "calendar.records.read",
-      // The template's example route demonstrates the explicit no-body contract: a GET route
-      // accepts no request body at all.
-      maxBodyBytes: 0,
-    });
+    // A schema change is a new migration, never an edit to this one.
+    expect(checksum).toBe("51dbad7d81ff1860c71fd8a7977ac676a7cedd46b603a70ec7c9962e10bed8dc");
   });
+});
 
-  it("queries the module's own table through context.services.database in the calendar route handler", async () => {
-    const { routes } = await registerAndCaptureRoutes();
-    const route = routes[0];
-    if (!route) {
-      throw new Error("Expected the calendar route to be registered.");
-    }
+describe("schema metadata", () => {
+  it("names Calendar's tables, with everything belonging to one event", () => {
+    const foreignKeys = [{ table: "calendar_events" }];
 
-    const fakeRows = [{ id: "9d3f9f7e-3b1a-4c9a-8b8e-2b6b1e6f9a11", value: "hello" }];
-    const services: ModuleRuntimeServices<ModuleDatabaseExecutor> = Object.freeze({
-      database: fakeModuleDatabase(fakeRows),
-    });
-    const context: ModuleRouteHandlerContext<ModuleDatabaseExecutor> = Object.freeze({
-      authorization: createModuleAuthorizationRecorder({}).authorization,
-      config: EMPTY_MODULE_CONFIGURATION,
-      moduleId: "calendar",
-      params: Object.freeze({}),
-      principal: ANONYMOUS_PRINCIPAL,
-      realtime: { publish: () => undefined },
-      services,
-      // The template declares no logical bucket, so it receives storage that refuses every one —
-      // present rather than `undefined`, so module code never branches on whether the host has it.
-      storage: EMPTY_MODULE_STORAGE,
-    });
-
-    const response = await route.handler(new Request("http://localhost/records"), context);
-
-    expect(response).toBeInstanceOf(Response);
-    // With no configuration supplied, the handler falls back to the same default the manifest
-    // declares. In a real Ekklesia deployment that fallback is unreachable — the platform resolves
-    // the declared default before any module code runs — but the accessor is typed `T | undefined`
-    // for undeclared keys, so module code still writes it.
-    expect(await response.json()).toEqual([{ ...fakeRows[0], value: "Hello, hello" }]);
-  });
-
-  it("reads its own declared configuration through context.config, never the environment", async () => {
-    const { routes } = await registerAndCaptureRoutes();
-    const route = routes[0];
-    if (!route) {
-      throw new Error("Expected the calendar route to be registered.");
-    }
-
-    const fakeRows = [{ id: "9d3f9f7e-3b1a-4c9a-8b8e-2b6b1e6f9a11", value: "hello" }];
-    // A hand-rolled `ModuleConfiguration`: it is a `@ekklesia/contracts` interface, and a module may
-    // never import Core, so this is what a module-layer test can legitimately construct. It also
-    // demonstrates the portability claim directly — the host that produces this object could be
-    // Ekklesia, or a future standalone host reading YAML, and this module cannot tell.
-    const config: ModuleConfiguration = Object.freeze({
-      get: (key: string) => (key === "greeting" ? "Welcome" : undefined),
-      getBoolean: () => undefined,
-      getEnum: () => undefined,
-      getInteger: () => undefined,
-      getSecret: () => undefined,
-      getString: (key: string) => (key === "greeting" ? "Welcome" : undefined),
-      getUrl: () => undefined,
-      has: (key: string) => key === "greeting",
-      keys: () => Object.freeze(["greeting"]),
-    });
-    const context: ModuleRouteHandlerContext<ModuleDatabaseExecutor> = Object.freeze({
-      authorization: createModuleAuthorizationRecorder({}).authorization,
-      config,
-      moduleId: "calendar",
-      params: Object.freeze({}),
-      principal: ANONYMOUS_PRINCIPAL,
-      realtime: { publish: () => undefined },
-      services: Object.freeze({ database: fakeModuleDatabase(fakeRows) }),
-      storage: EMPTY_MODULE_STORAGE,
-    });
-
-    const response = await route.handler(new Request("http://localhost/records"), context);
-
-    expect(await response.json()).toEqual([{ ...fakeRows[0], value: "Welcome, hello" }]);
-  });
-
-  it("declares exactly one configuration key, with a default, and no secret", async () => {
-    const manifestUrl = new URL("../ekklesia.module.json", import.meta.url);
-    const manifest = parseModuleManifest(
-      JSON.parse(await readFile(manifestUrl, "utf8")) as unknown,
-    );
-
-    // The template stays the smallest thing that demonstrates the contract: one ordinary key with a
-    // safe default. A backend module needing no settings omits `configuration` entirely and remains
-    // valid, which the manifest schema's own default proves.
-    expect(manifest.configuration).toEqual([
-      {
-        default: "Hello",
-        description: "Prefix this module puts in front of a record value.",
-        key: "greeting",
-        maxLength: 120,
-        required: false,
-        type: "string",
-      },
+    expect(moduleSchema.tables).toEqual([
+      { foreignKeys, name: "calendar_event_dates" },
+      { foreignKeys, name: "calendar_event_drafts" },
+      { foreignKeys, name: "calendar_event_parts" },
+      { foreignKeys: [], name: "calendar_events" },
     ]);
-    expect(manifest.configuration.some((entry) => entry.type === "secret")).toBe(false);
-  });
-
-  it("exports plain schema metadata derived from its namespaced module-owned Drizzle schema", () => {
-    expect(moduleSchema.moduleId).toBe("calendar");
-    expect(moduleSchema.tables).toEqual([{ name: "calendar_records", foreignKeys: [] }]);
-    expect(JSON.parse(JSON.stringify(moduleSchema))).toEqual(moduleSchema);
-    expect(getTableConfig(records)).toMatchObject({ name: "calendar_records", schema: undefined });
   });
 });

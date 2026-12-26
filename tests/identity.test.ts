@@ -11,8 +11,7 @@ import { MODULE_VERSION } from "../src/version.js";
  *
  * A module's id and version are written in several files, and Ekklesia refuses a package in which
  * they disagree, at install time, on someone else's server. This test says so here instead. It reads
- * every value from the files themselves and hardcodes none, so it keeps working after the module is
- * renamed (`scripts/rename-module.mjs`) and keeps guarding each later edit.
+ * every value from the files themselves and hardcodes none, so it keeps guarding each later edit.
  */
 
 async function readJson(relative: string): Promise<unknown> {
