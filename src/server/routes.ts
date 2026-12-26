@@ -28,6 +28,7 @@ import {
   type Occurrence,
   occurrenceOn,
   occurrencesBetween,
+  repeatFrom,
   type Schedule,
   sameTime,
   scheduleOf,
@@ -358,7 +359,8 @@ async function putDraft(request: Request, context: Context): Promise<DraftAnswer
 /** A draft of an event that was never published has every field. */
 function newDraft({ changes, ready }: SaveDraft): StoredDraft {
   const fields = readFields(changes, "changes");
-  requireDraftable(fields, ready);
+  lastDateFor(fields);
+  requireNameWhenReady(fields, ready);
   return { changes: fields, fromDate: null, fromRevision: null, ready, version: randomUUID() };
 }
 
@@ -370,7 +372,9 @@ function changedDraft(event: StoredEvent, save: SaveDraft): StoredDraft | null {
     throw new CalendarError("CALENDAR_INVALID_REQUEST", { field: "date" });
   }
   const changes = realChanges(shown, save.changes);
-  requireDraftable(withChanges(shown.fields, shown.originalDate, changes), ready);
+  const next = withChanges(shown.fields, shown.originalDate, changes);
+  requireRepeat(shown.fields, shown.originalDate, next);
+  requireNameWhenReady(next, ready);
   return Object.keys(changes).length === 0
     ? null
     : {
@@ -382,11 +386,17 @@ function changedDraft(event: StoredEvent, save: SaveDraft): StoredDraft | null {
       };
 }
 
-/** A draft may still lack a name, but not a schedule that works. Marked ready, it has both. */
-function requireDraftable(fields: EventFields, ready: boolean): void {
-  lastDateFor(fields);
+/** A draft may still lack a name, until it is marked ready. */
+function requireNameWhenReady({ name }: EventFields, ready: boolean): void {
   if (ready) {
-    requireName(fields.name);
+    requireName(name);
+  }
+}
+
+/** Even a draft has a schedule that works. */
+function requireRepeat(shown: EventFields, originalDate: IsoDate, next: EventFields): void {
+  if (repeatFrom(shown, originalDate, next) === undefined) {
+    throw new CalendarError("CALENDAR_INVALID_REQUEST", { field: "rule" });
   }
 }
 
@@ -472,8 +482,7 @@ function publishChanges(
   if (shown === undefined) {
     throw new CalendarError("CALENDAR_INVALID_REQUEST", { field: "date" });
   }
-  const next = withChanges(shown, date, changes);
-  lastDateFor(next);
+  requireRepeat(shown, date, withChanges(shown, date, changes));
   const all = hasManyDates(event.schedule) ? scope : "all";
   const applied = applyChanges(event.schedule, date, changes, all);
   if ("tooEarly" in applied) {
@@ -485,7 +494,7 @@ function publishChanges(
   if (applied.lost.length > 0 && !loseDates) {
     throw new CalendarError("CALENDAR_DATES_LOST", { dates: applied.lost });
   }
-  return { date: all === "this" ? date : next.date, schedule: applied.schedule };
+  return applied;
 }
 
 /** Changes some of a published event's dates without a draft. */
