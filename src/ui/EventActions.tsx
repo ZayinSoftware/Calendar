@@ -17,7 +17,6 @@ export const ACTIONS: Readonly<
 > = {
   bringBack: { done: "Event brought back", label: "Bring back" },
   cancel: { done: "Event cancelled", label: "Cancel event" },
-  delete: { done: "Event deleted", label: "Delete event" },
 };
 
 /** What a published event's ⋮ offers to whoever may publish. */
@@ -25,10 +24,8 @@ export function actionsFor(
   { cancelled }: Pick<EventAnswer, "cancelled">,
   onSelect: (action: EventAction) => void,
 ): MenuItem[] {
-  return ([cancelled ? "bringBack" : "cancel", "delete"] as const).map((action) => ({
-    label: ACTIONS[action].label,
-    onSelect: () => onSelect(action),
-  }));
+  const action = cancelled ? "bringBack" : "cancel";
+  return [{ label: ACTIONS[action].label, onSelect: () => onSelect(action) }];
 }
 
 /** Does it to one event, or to some of its dates. The revision keeps it from being done to an event that
@@ -38,10 +35,12 @@ export function perform(
   { action, event }: AskedAction,
   scope: Scope,
 ): Promise<Changed> {
-  const dates = { date: event.originalDate, revision: event.revision, scope };
-  return action === "delete"
-    ? api.remove(event.id, dates)
-    : api.cancel(event.id, { ...dates, cancelled: action === "cancel" });
+  return api.cancel(event.id, {
+    cancelled: action === "cancel",
+    date: event.originalDate,
+    revision: event.revision,
+    scope,
+  });
 }
 
 /** Why it was not done, in words. */
@@ -62,8 +61,7 @@ export function ActionDialog(props: {
   const [isBusy, setIsBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const { label } = ACTIONS[action];
-  const isCancel = action === "cancel";
-  const cancelLabel = isCancel ? "Keep it" : "Cancel";
+  const cancelLabel = action === "cancel" ? "Keep it" : "Cancel";
 
   const confirm = async (scope: Scope) => {
     setIsBusy(true);
@@ -82,7 +80,6 @@ export function ActionDialog(props: {
       cancelLabel={cancelLabel}
       confirmLabel={label}
       date={event.fields.date}
-      isDangerous={action === "delete"}
       onCancel={props.onCancel}
       onConfirm={(scope) => void confirm(scope)}
       problem={problem}

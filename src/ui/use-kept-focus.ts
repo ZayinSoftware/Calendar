@@ -1,7 +1,7 @@
 import { type RefObject, useEffect } from "react";
 
 /**
- * Gives the keyboard a place to go on from when what it was on is gone: an event that was deleted, or
+ * Gives the keyboard a place to go on from when what it was on is gone: a draft that was deleted, or
  * an Undo that was used. The browser would leave it nowhere, and a screen reader silent. The page's
  * first heading says where someone is.
  */

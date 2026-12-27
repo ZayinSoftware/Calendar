@@ -233,7 +233,7 @@ export class WorkingCopy {
         throw error;
       }
     }
-    this.finish();
+    this.#finish();
   }
 
   /** Throws the draft away. */
@@ -243,11 +243,11 @@ export class WorkingCopy {
     if (draft != null) {
       await this.#api.discardDraft(this.id, draft.version);
     }
-    this.finish();
+    this.#finish();
   }
 
-  /** Nothing is left to do with it: it was published, thrown away, or deleted. */
-  finish(): void {
+  /** Nothing is left to do with it: it was published or thrown away. */
+  #finish(): void {
     this.#saveAfter(undefined);
     this.#set({ isDone: true });
   }

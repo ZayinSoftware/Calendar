@@ -1,4 +1,4 @@
-import { addDays, dayOf, FIRST_DATE, type IsoDate, LAST_DATE } from "./dates.js";
+import { addDays, dayOf, FIRST_DATE, type IsoDate } from "./dates.js";
 import {
   datesBackFrom,
   datesFrom,
@@ -55,7 +55,6 @@ export interface EventPart extends EventDetails {
   readonly rule: string | null;
   readonly time: EventTime;
   readonly cancelled: boolean;
-  readonly deletedIn: number | null;
 }
 
 /** What differs on one date. Null is "as the part says". */
@@ -68,7 +67,6 @@ export interface EventDate {
   readonly visibility: Visibility | null;
   readonly details: string | null;
   readonly cancelled: boolean | null;
-  readonly deletedIn: number | null;
 }
 
 export interface Schedule {
@@ -141,22 +139,18 @@ export function partHasDate(part: EventPart, date: IsoDate): boolean {
   return first(partDatesFrom(part, date)) === date;
 }
 
-export function liveParts(schedule: Schedule): readonly EventPart[] {
-  return schedule.parts.filter((part) => part.deletedIn === null);
-}
-
 /** Whether two parts share a stretch of dates, which no event may have (ADR 0001). */
 export function hasOverlap(schedule: Schedule): boolean {
-  const parts = liveParts(schedule).toSorted((a, b) => (a.startDate < b.startDate ? -1 : 1));
+  const parts = schedule.parts.toSorted((a, b) => (a.startDate < b.startDate ? -1 : 1));
   return parts.some((part, index) => {
     const next = parts[index + 1];
     return next !== undefined && (part.lastDate === null || part.lastDate >= next.startDate);
   });
 }
 
-/** The part an original date belongs to. The date itself may still have been deleted. */
+/** The part an original date belongs to. */
 export function partOn(schedule: Schedule, originalDate: IsoDate): EventPart | undefined {
-  return liveParts(schedule).find((part) => partHasDate(part, originalDate));
+  return schedule.parts.find((part) => partHasDate(part, originalDate));
 }
 
 const datesByOriginal = (schedule: Schedule): ReadonlyMap<IsoDate, EventDate> =>
@@ -178,17 +172,16 @@ function occurrenceOf(part: EventPart, originalDate: IsoDate, date?: EventDate):
 /** The occurrences with a row of their own, which may be moved, longer, or cancelled. */
 function singleOccurrences(schedule: Schedule): Occurrence[] {
   return schedule.dates.flatMap((date) => {
-    const part = date.deletedIn === null ? partOn(schedule, date.originalDate) : undefined;
+    const part = partOn(schedule, date.originalDate);
     return part === undefined ? [] : [occurrenceOf(part, date.originalDate, date)];
   });
 }
 
 export function occurrenceOn(schedule: Schedule, originalDate: IsoDate): Occurrence | undefined {
   const part = partOn(schedule, originalDate);
-  const date = datesByOriginal(schedule).get(originalDate);
-  return part === undefined || (date !== undefined && date.deletedIn !== null)
+  return part === undefined
     ? undefined
-    : occurrenceOf(part, originalDate, date);
+    : occurrenceOf(part, originalDate, datesByOriginal(schedule).get(originalDate));
 }
 
 type Ordered = Pick<Occurrence, "date" | "name" | "time">;
@@ -205,7 +198,7 @@ export function occurrencesBetween(schedule: Schedule, from: IsoDate, to: IsoDat
   const found = singleOccurrences(schedule).filter(
     (occurrence) => occurrence.date <= to && lastDayOf(occurrence) >= from,
   );
-  for (const part of liveParts(schedule)) {
+  for (const part of schedule.parts) {
     for (const date of partDatesFrom(part, addDays(from, -daysAfter(part.time)))) {
       if (date > to) {
         break;
@@ -226,7 +219,7 @@ export function nextOccurrence(
 ): Occurrence | undefined {
   const single = datesByOriginal(schedule);
   const found = singleOccurrences(schedule).filter(counts);
-  for (const part of liveParts(schedule)) {
+  for (const part of schedule.parts) {
     for (const date of partDatesFrom(part, addDays(from, -daysAfter(part.time)))) {
       const occurrence = single.has(date) ? undefined : occurrenceOf(part, date);
       if (occurrence !== undefined && counts(occurrence)) {
@@ -244,7 +237,7 @@ function endsOf(schedule: Schedule): Occurrence[] {
   const single = datesByOriginal(schedule);
   const plain = (date: IsoDate) => !single.has(date);
   return singleOccurrences(schedule).concat(
-    liveParts(schedule).flatMap((part) =>
+    schedule.parts.flatMap((part) =>
       [
         find(partDatesFrom(part, FIRST_DATE), plain),
         part.lastDate === null ? undefined : find(partDatesBackFrom(part, part.lastDate), plain),
@@ -259,7 +252,7 @@ export function lastOccurrence(schedule: Schedule): Occurrence | undefined {
 }
 
 /** The first and last day an event touches, with a null last day when it never ends. `undefined` when
- * every date has been deleted. */
+ * it has no dates. */
 export function daysOf(
   schedule: Schedule,
 ): { readonly first: IsoDate; readonly last: IsoDate | null } | undefined {
@@ -268,7 +261,7 @@ export function daysOf(
   if (firstDay === undefined) {
     return undefined;
   }
-  const endless = liveParts(schedule).some((part) => part.lastDate === null);
+  const endless = schedule.parts.some((part) => part.lastDate === null);
   return { first: firstDay, last: endless ? null : (ends.map(lastDayOf).sort().at(-1) ?? null) };
 }
 
@@ -281,41 +274,22 @@ function find<T>(values: Iterable<T>, matches: (value: T) => boolean): T | undef
   return undefined;
 }
 
-/** An event's original dates on or after `from`, leaving out deleted ones. */
-export function* liveDatesFrom(schedule: Schedule, from: IsoDate): Generator<IsoDate> {
-  const single = datesByOriginal(schedule);
-  for (const part of liveParts(schedule)) {
-    for (const date of partDatesFrom(part, from)) {
-      if ((single.get(date)?.deletedIn ?? null) === null) {
-        yield date;
-      }
-    }
+/** An event's original dates on or after `from`, in order. */
+export function* originalDatesFrom(schedule: Schedule, from: IsoDate): Generator<IsoDate> {
+  for (const part of schedule.parts) {
+    yield* partDatesFrom(part, from);
   }
 }
 
 /** The original date nearest to `date`: that one, else the next, else the last there is. */
 export function nearestDate(schedule: Schedule, date: IsoDate): IsoDate | undefined {
-  const next = first(liveDatesFrom(schedule, date));
-  if (next !== undefined) {
-    return next;
-  }
-  const single = datesByOriginal(schedule);
-  for (const part of liveParts(schedule).toReversed()) {
-    const last = find(
-      partDatesBackFrom(part, LAST_DATE),
-      (day) => (single.get(day)?.deletedIn ?? null) === null,
-    );
-    if (last !== undefined) {
-      return last;
-    }
-  }
-  return undefined;
+  return first(originalDatesFrom(schedule, date)) ?? schedule.parts.at(-1)?.lastDate ?? undefined;
 }
 
 /** Whether an event has more than one date, so a change has to say which ones it is for. */
 export function hasManyDates(schedule: Schedule): boolean {
   let count = 0;
-  for (const _ of liveDatesFrom(schedule, FIRST_DATE)) {
+  for (const _ of originalDatesFrom(schedule, FIRST_DATE)) {
     count += 1;
     if (count === 2) {
       return true;
@@ -341,7 +315,7 @@ export function fieldsOn(schedule: Schedule, originalDate: IsoDate): EventFields
   if (part.rule === null) {
     return { ...fields, rule: null };
   }
-  const last = liveParts(schedule).at(-1) ?? part;
+  const last = schedule.parts.at(-1) ?? part;
   let end: RuleEnd | null = last.rule === null ? null : readRule(last.rule).end;
   if (last.lastDate !== null && (end === null || "count" in end)) {
     const counted = end !== null && last === part && part.startDate === originalDate;
@@ -431,7 +405,7 @@ export function scheduleOf(fields: EventFields, lastDate: IsoDate | null): Sched
   const { date, ...rest } = fields;
   return {
     dates: [],
-    parts: [{ ...rest, cancelled: false, deletedIn: null, lastDate, startDate: date }],
+    parts: [{ ...rest, cancelled: false, lastDate, startDate: date }],
   };
 }
 

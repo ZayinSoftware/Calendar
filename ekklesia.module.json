@@ -28,7 +28,7 @@
     {
       "id": "calendar.events.publish",
       "baseline": "restricted",
-      "description": "Publish events, and change, cancel, or delete published ones.",
+      "description": "Publish events, and change or cancel published ones.",
       "protection": "internal",
       "implies": ["calendar.events.write"]
     }

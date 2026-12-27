@@ -1,6 +1,7 @@
 # 0001: An event is one record, made of parts, single dates, and one draft
 
-- Status: Accepted
+- Status: Accepted; point 8, and deleting published events in points 1, 3, 7, and 9, superseded by
+  [0003](0003-a-published-event-is-cancelled-not-deleted.md)
 - Date: 2026-12-26
 - Related: [0002](0002-church-time-and-repeats.md); Ekklesia DESIGN §2.8 (save as you go, publish
   deliberately), §15.2 (one event model), §15.3 (recurring editing); Ekklesia PRINCIPLES §13

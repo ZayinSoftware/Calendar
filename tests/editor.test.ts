@@ -23,7 +23,7 @@ import {
   setWidth,
 } from "./support/mounted.js";
 
-/** Writing, publishing, cancelling, and deleting, from the page down to a real database. */
+/** Writing, publishing, and cancelling, from the page down to a real database. */
 
 let database: TestDatabase;
 let ask: Ask;
@@ -248,6 +248,26 @@ describe("a new event", () => {
     await vi.waitFor(() => button(page, /Bake Sale/));
     expect(await draftsNow()).toMatchObject([{ id }]);
   });
+
+  it("keeps a place for the keyboard when what it was on is gone", async () => {
+    await drafted({ name: "Carols", rule: null });
+    const { page } = await open("");
+    const chip = await vi.waitFor(() => button(page, /Carols/));
+    chip.focus();
+    chip.click();
+    await vi.waitFor(() => button(page, /^More$/));
+    await press(page, /^More$/);
+    await press(page, /^Delete draft$/);
+    await says(page, "Draft deleted");
+    const focused = () => (page.getRootNode() as ShadowRoot).activeElement;
+    await vi.waitFor(() => expect(focused()?.tagName).toBe("H1"));
+
+    const undo = button(page, /^Undo$/);
+    undo.focus();
+    undo.click();
+    await vi.waitFor(() => button(page, /Carols/));
+    expect(focused()?.tagName).toBe("H1");
+  });
 });
 
 describe("changes to a published event", () => {
@@ -447,7 +467,7 @@ describe("someone who may only read", () => {
   });
 });
 
-describe("cancelling and deleting", () => {
+describe("cancelling", () => {
   const choice = async (page: HTMLElement, name: RegExp, action: RegExp, scope: string) => {
     await press(page, name);
     await vi.waitFor(() =>
@@ -478,46 +498,24 @@ describe("cancelling and deleting", () => {
     );
   });
 
-  it("deletes this and the following dates, and undoes it", async () => {
+  it("crosses out this and the following dates from the editor, which stays open", async () => {
     const id = await published({ date: "2026-12-16" });
     const { page } = await open(`events/${id}/2026-12-23`);
     await press(page, /^More$/);
-    await press(page, /^Delete event$/);
+    await press(page, /^Cancel event$/);
     const question = await dialog(page);
     question.querySelector<HTMLElement>("input[value=following]")?.click();
-    await press(question, /^Delete event$/);
-    await says(page, "Event deleted");
-    expect(page.querySelector("h1")?.textContent).toBe("Events");
-    const winter = ["2026-12-13", "2027-01-08"] as const;
-    expect(await datesIn(...winter)).toEqual(["2026-12-16"]);
-
-    await press(page, /^Undo$/);
-    await vi.waitFor(async () => expect(await datesIn(...winter)).toHaveLength(4));
+    await press(question, /^Cancel event$/);
+    await says(page, "Event cancelled");
+    expect(await datesIn("2026-12-13", "2026-12-31")).toEqual([
+      "2026-12-16",
+      "2026-12-23 cancelled",
+      "2026-12-30 cancelled",
+    ]);
+    expect(field(page, "Event name").value).toBe("Youth Night");
   });
 
-  it("keeps a place for the keyboard when what it was on is gone", async () => {
-    await published({ name: "Carols", rule: null });
-    const { page } = await open("");
-    const chip = await vi.waitFor(() => button(page, /Carols/));
-    chip.focus();
-    chip.click();
-    await vi.waitFor(() =>
-      expect((button(page, /^More$/) as HTMLButtonElement).disabled).toBe(false),
-    );
-    await press(page, /^More$/);
-    await press(page, /^Delete event$/);
-    await says(page, "Event deleted");
-    const focused = () => (page.getRootNode() as ShadowRoot).activeElement;
-    await vi.waitFor(() => expect(focused()?.tagName).toBe("H1"));
-
-    const undo = button(page, /^Undo$/);
-    undo.focus();
-    undo.click();
-    await vi.waitFor(() => button(page, /Carols/));
-    expect(focused()?.tagName).toBe("H1");
-  });
-
-  it("asks nothing about an event with one date, which Undo brings back", async () => {
+  it("asks before it cancels an event with one date, and never offers to delete it", async () => {
     await published({ name: "Carols", rule: null });
     const { page } = await open("");
     await press(page, /Carols/);
@@ -525,11 +523,14 @@ describe("cancelling and deleting", () => {
       expect((button(page, /^More$/) as HTMLButtonElement).disabled).toBe(false),
     );
     await press(page, /^More$/);
-    await press(page, /^Delete event$/);
-    await says(page, "Event deleted");
-    await vi.waitFor(() => expect(() => button(page, /Carols/)).toThrow());
-    await press(page, /^Undo$/);
-    await vi.waitFor(() => button(page, /Carols/));
+    expect([...page.querySelectorAll("[role=menuitem]")].map((item) => item.textContent)).toEqual([
+      "Cancel event",
+    ]);
+    await press(page, /^Cancel event$/);
+    const question = await dialog(page);
+    expect(question.textContent).toContain("It stays on the calendar, crossed out.");
+    await press(question, /^Cancel event$/);
+    await vi.waitFor(() => button(page, /Carols, cancelled/));
   });
 
   it("does nothing to an event that is no longer what it was", async () => {
@@ -543,8 +544,8 @@ describe("cancelling and deleting", () => {
     const dates = { cancelled: true, date: "2026-12-30", revision, scope: "this" };
     await ask("publish", "POST", `events/${id}/cancel`, dates);
     await press(page, /^More$/);
-    await press(page, /^Delete event$/);
-    await press(await dialog(page), /^Delete event$/);
+    await press(page, /^Cancel event$/);
+    await press(await dialog(page), /^Cancel event$/);
     await says(page, "Someone else has just changed this event. Look at it again first.");
     expect(await datesIn("2026-12-13", "2026-12-31")).toHaveLength(3);
   });

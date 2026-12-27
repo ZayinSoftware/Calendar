@@ -184,7 +184,7 @@ function Body({ event, gone, today }: OpenedEvent & { readonly today: IsoDate })
   return (
     <div className="calendar-card__body">
       {gone ? (
-        <p className="calendar-card__details">This event has been deleted.</p>
+        <p className="calendar-card__details">This is no longer on the calendar.</p>
       ) : (
         <EventLines event={event} today={today} />
       )}

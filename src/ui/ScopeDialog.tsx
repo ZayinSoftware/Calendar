@@ -12,7 +12,6 @@ export function ScopeDialog(props: {
   readonly confirmLabel: string;
   /** The date it was opened on. */
   readonly date: IsoDate;
-  readonly isDangerous?: boolean;
   readonly onCancel: () => void;
   readonly onConfirm: (scope: Scope) => void;
   /** Said when the last answer could not be carried out. */
@@ -38,11 +37,7 @@ export function ScopeDialog(props: {
           <Button disabled={props.busy} onClick={props.onCancel}>
             {props.cancelLabel ?? "Cancel"}
           </Button>
-          <Button
-            disabled={props.busy}
-            onClick={() => props.onConfirm(chosen)}
-            variant={props.isDangerous === true ? "danger" : "primary"}
-          >
+          <Button disabled={props.busy} onClick={() => props.onConfirm(chosen)} variant="primary">
             {props.confirmLabel}
           </Button>
         </>

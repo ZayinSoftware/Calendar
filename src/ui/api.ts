@@ -1,7 +1,6 @@
 import type { ModuleUiApiClient } from "@ekklesia/module-ui-sdk";
 import type {
   CancelDates,
-  ChangeDates,
   Changed,
   Church,
   DraftAnswer,
@@ -70,9 +69,6 @@ export interface CalendarApi {
 
   publish(id: string, draft: PublishDraft): Promise<Changed>;
   cancel(id: string, dates: CancelDates): Promise<Changed>;
-  remove(id: string, dates: ChangeDates): Promise<Changed>;
-  /** Undoes the deletion that made this revision. */
-  restore(id: string, revision: number): Promise<Changed>;
 }
 
 async function failureOf(response: Response): Promise<Failure> {
@@ -124,8 +120,6 @@ export function createApi(client: ModuleUiApiClient): CalendarApi {
     occurrences: (range, signal) => get("occurrences", { ...range }, signal),
     past: (search, after, signal) => get("events", { after, list: "past", search }, signal),
     publish: (id, draft) => send("POST", `events/${id}/publish`, draft),
-    remove: (id, dates) => send("POST", `events/${id}/delete`, dates),
-    restore: (id, revision) => send("POST", `events/${id}/restore`, { revision }),
     restoreDraft: (id) => send("POST", `drafts/${id}/restore`, {}),
     saveDraft: (id, draft) => send("PUT", `drafts/${id}`, draft),
     upcoming: (search, signal) => get("events", { list: "upcoming", search }, signal),
