@@ -88,7 +88,7 @@ function EventLines({ event, today }: Omit<CardProps, "api">): ReactElement {
   );
 }
 
-const Gone = () => <p className="calendar-card__details">This event has been deleted.</p>;
+const Gone = () => <p className="calendar-card__details">This is no longer on the calendar.</p>;
 
 function Title({ event }: { readonly event: ShownEvent }): ReactElement {
   return (

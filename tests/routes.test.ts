@@ -353,7 +353,7 @@ describe("changing a published event", () => {
   });
 });
 
-describe("cancelling and deleting", () => {
+describe("cancelling", () => {
   const dates = (revision: number, more = {}) => ({
     date: "2027-01-13",
     revision,
@@ -373,64 +373,48 @@ describe("cancelling and deleting", () => {
     expect(await crossed()).toEqual([]);
   });
 
-  it.each(["this", "following", "all"])("deletes %s, and Undo brings it back", async (scope) => {
+  it("keeps every date of an event that is cancelled whole", async () => {
     const { id } = await published();
     const before = await month();
-    const deleted = await ask<Changed>(
+    await ask(
       "publish",
       "POST",
-      `events/${id}/delete`,
-      dates(2, { scope }),
+      `events/${id}/cancel`,
+      dates(2, { cancelled: true, scope: "all" }),
     );
-    expect(deleted.body.revision).toBe(3);
-    expect((await month()).map(({ date }) => date)).not.toContain("2027-01-13");
-    if (scope === "all") {
-      expect(deleted.body.event).toBeNull();
-      expect((await ask("read", "GET", `events/${id}`)).status).toBe(404);
-    }
-    const undone = await ask("publish", "POST", `events/${id}/restore`, { revision: 3 });
-    expect(undone).toMatchObject({ body: { event: { id }, revision: 4 }, status: 200 });
+    expect(await month()).toEqual(before.map((date) => ({ ...date, cancelled: true })));
+    expect((await ask("read", "GET", `events/${id}`)).status).toBe(200);
+  });
+});
+
+describe("a published event", () => {
+  it("cannot be deleted, and only its draft can", async () => {
+    const { id } = await published();
+    const before = await month();
+    const { body } = await change(id, "2027-01-13", { place: "Gym" });
+    const discard = (version: string | undefined) =>
+      ask("publish", "DELETE", `drafts/${id}?version=${version}`);
+    expect((await discard(body.draft?.version)).status).toBe(200);
+    expect((await discard(body.draft?.version)).status).toBe(409);
     expect(await month()).toEqual(before);
+    expect(await database.sql("select state, revision from calendar_events")).toEqual([
+      { revision: 2, state: "published" },
+    ]);
   });
 
-  it("deletes the event with its last date", async () => {
-    const { id } = await published({ rule: null });
-    const { body } = await ask<Changed>("publish", "POST", `events/${id}/delete`, {
-      date: "2026-12-30",
-      revision: 2,
-      scope: "this",
-    });
-    expect(body).toEqual({ event: null, revision: 3 });
-    expect(await database.sql("select state from calendar_events")).toEqual([{ state: "deleted" }]);
-  });
-
-  it("has nothing to undo when the last change was not a deletion", async () => {
+  it("leaves later dates off the calendar when its repeat is made to end", async () => {
     const { id } = await published();
-    expect((await ask("publish", "POST", `events/${id}/restore`, { revision: 2 })).status).toBe(
-      400,
-    );
-  });
-
-  it("does not undo a deletion after something else has changed", async () => {
-    const { id } = await published();
-    await ask("publish", "POST", `events/${id}/delete`, dates(2));
-    await ask("publish", "POST", `events/${id}/cancel`, {
-      cancelled: true,
-      date: "2027-01-06",
-      revision: 3,
-      scope: "this",
-    });
-    expect(await ask("publish", "POST", `events/${id}/restore`, { revision: 3 })).toMatchObject({
-      body: { code: "CALENDAR_EVENT_CHANGED" },
-      status: 409,
-    });
+    const rule = `${WEDNESDAYS};UNTIL=20270113`;
+    const { body } = await change(id, "2026-12-30", { rule });
+    expect((await publish(body, { scope: "all" })).status).toBe(200);
+    expect((await month()).map(({ date }) => date).at(-1)).toBe("2027-01-13");
   });
 });
 
 describe("who may do what", () => {
-  it("refuses publishing, cancelling, deleting, and restoring to someone with only Write", async () => {
+  it("refuses publishing and cancelling to someone with only Write", async () => {
     const { id } = await published();
-    for (const action of ["publish", "cancel", "delete", "restore"]) {
+    for (const action of ["publish", "cancel"]) {
       for (const level of ["nobody", "read", "write"] as const) {
         expect((await ask(level, "POST", `events/${id}/${action}`, {})).status).toBe(403);
       }
@@ -452,9 +436,7 @@ describe("who may do what", () => {
       "POST /drafts calendar.events.write",
       "POST /drafts/:eventId/restore calendar.events.write",
       "POST /events/:eventId/cancel calendar.events.publish",
-      "POST /events/:eventId/delete calendar.events.publish",
       "POST /events/:eventId/publish calendar.events.publish",
-      "POST /events/:eventId/restore calendar.events.publish",
       "PUT /drafts/:eventId calendar.events.write",
     ]);
   });
@@ -539,13 +521,6 @@ describe("the Events list", () => {
     expect(names(await list("list=upcoming&search=CHAP"))).toEqual(["100% Prayer"]);
     expect(names(await list("list=upcoming&search=%25"))).toEqual(["100% Prayer"]);
     expect(names(await list("list=upcoming&search=_"))).toEqual([]);
-
-    await ask("publish", "POST", `events/${id}/delete`, {
-      date: "2027-01-20",
-      revision: 3,
-      scope: "this",
-    });
-    expect(names(await list("list=upcoming&search=movie"))).toEqual([]);
   });
 
   it("pages through past events without missing or repeating one", async () => {
