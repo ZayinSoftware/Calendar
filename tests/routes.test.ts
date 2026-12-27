@@ -58,7 +58,7 @@ async function publish(
   options: Record<string, unknown> = {},
 ) {
   return ask<Changed & { code?: string }>("publish", "POST", `events/${id}/publish`, {
-    date: event?.originalDate ?? null,
+    date: saved?.fromDate ?? null,
     loseDates: false,
     revision: event?.revision ?? null,
     scope: "all",
@@ -331,6 +331,69 @@ describe("changing a published event", () => {
     expect((await publish(current)).status).toBe(200);
   });
 
+  it.each([
+    "this",
+    "following",
+    "all",
+  ])("is only published to the date it was made for, to %s", async (scope) => {
+    const { id } = await published();
+    const before = await month();
+    const { body: saved } = await change(id, "2027-01-13", { place: "Gym" });
+    expect(saved.draft?.fromDate).toBe("2027-01-13");
+    for (const date of ["2027-01-20", "2027-01-14", null]) {
+      expect(await publish(saved, { date, scope })).toMatchObject({
+        body: { code: "CALENDAR_INVALID_REQUEST", field: "date" },
+        status: 400,
+      });
+    }
+    expect(await month()).toEqual(before);
+    expect((await publish(saved, { scope })).status).toBe(200);
+  });
+
+  it("asks for another date when the one it was made for is gone", async () => {
+    const { id } = await published();
+    // Someone has 13 January open when someone else makes the event end on the 6th.
+    const open = (await ask<DraftAnswer>("write", "GET", `drafts/${id}?date=2027-01-13`)).body;
+    const ended = { rule: `${WEDNESDAYS};UNTIL=20270106` };
+    await publish((await change(id, "2026-12-30", ended)).body);
+    const before = await month();
+
+    // What they typed is kept, for the date they typed it on, however often it is saved.
+    const opened = { revision: open.event?.revision, version: null };
+    const { body: first } = await change(id, "2027-01-13", { place: "Gym" }, opened);
+    const { body: saved } = await change(id, "2027-01-13", { place: "Chapel" });
+    for (const { draft, event } of [first, saved]) {
+      expect(draft?.fromDate).toBe("2027-01-13");
+      expect(event).toMatchObject({ originalDate: "2027-01-06", revision: 3 });
+    }
+    for (const scope of ["this", "following", "all"]) {
+      expect(await publish(saved, { scope })).toEqual({
+        body: expect.objectContaining({ code: "CALENDAR_DATE_GONE", current: saved }),
+        status: 409,
+      });
+      // Not even to the nearest one, which nobody chose.
+      const nearest = { date: "2027-01-06", scope };
+      expect((await publish(saved, nearest)).body.code).toBe("CALENDAR_INVALID_REQUEST");
+    }
+    expect(await month()).toEqual(before);
+
+    const { body: chosen } = await change(id, "2027-01-06", { place: "Chapel" });
+    expect(chosen.draft).toMatchObject({ fromDate: "2027-01-06", fromRevision: 3 });
+    expect((await publish(chosen, { scope: "this" })).status).toBe(200);
+    expect((await month()).map(({ date, place }) => [date, place])).toEqual([
+      ["2026-12-30", "Fellowship Hall"],
+      ["2027-01-06", "Chapel"],
+    ]);
+  });
+
+  it("cannot be made for a date the event never had", async () => {
+    const { id } = await published();
+    expect(await change(id, "2027-01-14", { place: "Gym" })).toMatchObject({
+      body: { code: "CALENDAR_INVALID_REQUEST", field: "date" },
+      status: 400,
+    });
+  });
+
   it("drops a draft of changes, and keeps the event", async () => {
     const { id } = await published();
     const { body } = await change(id, "2027-01-13", { place: "Gym" });
@@ -487,6 +550,31 @@ describe("the Events list", () => {
     });
     expect(upcoming.church).toEqual({ timezoneKnown: true, today: "2026-12-26" });
     expect(names(await list("list=past"))).toEqual(["Food Pantry", "Breakfast"]);
+  });
+
+  it.each([
+    null,
+    "FREQ=DAILY;COUNT=2",
+  ])("keeps what runs over because its start was skipped until it really ends, repeating %s", async (rule) => {
+    // 2:30 AM does not exist that night in Chicago, so its 21 hours end at 12:30 AM and not at 11:30 PM.
+    vi.setSystemTime(new Date("2027-03-01T18:00:00Z"));
+    const time = { allDay: false, minutes: 21 * 60, start: "02:30" };
+    const date = rule === null ? "2027-03-14" : "2027-03-13";
+    await published({ date, name: "Prayer Vigil", rule, time });
+
+    vi.setSystemTime(new Date("2027-03-15T05:10:00Z"));
+    const during = await list("list=upcoming");
+    expect(during.church.today).toBe("2027-03-15");
+    expect(during.events.map(({ occurrence }) => occurrence.date)).toEqual(["2027-03-14"]);
+    expect(names(await list("list=past"))).toEqual([]);
+
+    vi.setSystemTime(new Date("2027-03-15T05:30:00Z"));
+    expect(names(await list("list=upcoming"))).toEqual([]);
+    expect(names(await list("list=past"))).toEqual(["Prayer Vigil"]);
+
+    // The month goes by the clock times alone.
+    const days = "occurrences?from=2027-03-15&to=2027-03-15";
+    expect((await ask<OccurrencesAnswer>("read", "GET", days)).body.occurrences).toEqual([]);
   });
 
   it("shows the next date that is on, and a cancelled one only when no other is left", async () => {
