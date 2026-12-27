@@ -73,7 +73,7 @@ export function Editor(props: {
   readonly copy: WorkingCopy;
   readonly isNarrow: boolean;
   /** Throws the draft away, or only this version of it. */
-  readonly onDiscard: (version?: string) => Promise<void>;
+  readonly onDiscard: (version?: string | null) => Promise<void>;
   readonly onPublished: () => void;
   /** The date someone asked for. A draft that was already begun may be about another one. */
   readonly requested: IsoDate | undefined;
@@ -91,8 +91,8 @@ export function Editor(props: {
   const publishing = usePublishing(copy, today, props.onPublished);
   // Someone has to choose first.
   const isWaiting = state.newer !== null || isDateGone(state);
-  /** The version of the draft that someone is asked about. */
-  const [discarding, setDiscarding] = useState<{ readonly version: string | undefined }>();
+  /** The version of the draft that someone is asked about, or null when none is stored. */
+  const [discarding, setDiscarding] = useState<{ readonly version: string | null }>();
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, for an event with nothing in it yet.
   useEffect(() => {
@@ -119,11 +119,11 @@ export function Editor(props: {
   };
 
   const askToDiscard = async () => {
-    const isSaved = await copy.flush();
+    await copy.flush();
     const { latest: stored, newer } = copy.state();
     if (newer === null) {
-      // What could not be stored may still be, so then it is asked about whatever version that makes.
-      setDiscarding({ version: isSaved ? stored?.draft?.version : undefined });
+      // What could not be stored yet may be while the question is open. Then it has to be asked again.
+      setDiscarding({ version: stored?.draft?.version ?? null });
     }
   };
 
