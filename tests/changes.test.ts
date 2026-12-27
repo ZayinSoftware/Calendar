@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  applyChanges,
-  deleteDates,
-  restoreDates as restore,
-  setCancelled,
-} from "../src/server/changes.js";
+import { applyChanges, setCancelled } from "../src/server/changes.js";
 import type { Scope } from "../src/shared/api.js";
 import { addDays, FIRST_DATE, type IsoDate } from "../src/shared/dates.js";
 import {
@@ -13,11 +8,11 @@ import {
   type EventFields,
   fieldsOn,
   hasManyDates,
-  liveDatesFrom,
   nearestDate,
   type Occurrence,
   occurrenceOn,
   occurrencesBetween,
+  originalDatesFrom,
   repeatFrom,
   type Schedule,
   scheduleOf,
@@ -62,28 +57,19 @@ const changed = (...args: Parameters<typeof change>): Schedule => change(...args
 
 /** What must be true of any event, whatever was done to it. */
 function expectSound(schedule: Schedule): void {
-  const live = schedule.parts.filter((part) => part.deletedIn === null);
-  live.forEach((part, index) => {
+  schedule.parts.forEach((part, index) => {
     const rule = part.rule === null ? null : readRule(part.rule);
     expect(part.lastDate).toBe(rule === null ? part.startDate : lastDateOf(rule, part.startDate));
-    const next = live[index + 1];
+    const next = schedule.parts[index + 1];
     if (next !== undefined) {
       expect(part.lastDate !== null && part.lastDate < next.startDate).toBe(true);
     }
   });
   // These name rows in the database.
-  const starts = schedule.parts.map((part) => `${part.startDate} ${part.deletedIn}`);
+  const starts = schedule.parts.map((part) => part.startDate);
   const originals = schedule.dates.map((date) => date.originalDate);
   expect(new Set(starts).size).toBe(starts.length);
   expect(new Set(originals).size).toBe(originals.length);
-}
-
-function restoreDates(schedule: Schedule, revision: number): Schedule {
-  const restored = restore(schedule, revision);
-  if (restored === undefined) {
-    throw new Error(`Revision ${revision} deleted nothing.`);
-  }
-  return restored;
 }
 
 const january = (schedule: Schedule) => occurrencesBetween(schedule, "2026-12-27", "2027-02-06");
@@ -279,9 +265,8 @@ describe("all events", () => {
   it("names the single dates a new schedule no longer has", () => {
     let schedule = setCancelled(event(), "2027-01-20", "this", true);
     schedule = changed(schedule, "2027-01-27", { name: "Movie Night" }, "this");
-    schedule = deleteDates(schedule, "2027-02-03", "this", 4);
     const result = change(schedule, "2027-01-06", { date: "2027-01-07" }, "all");
-    expect(result.lost).toEqual(["2027-01-20", "2027-01-27", "2027-02-03"]);
+    expect(result.lost).toEqual(["2027-01-20", "2027-01-27"]);
     expect(result.schedule.dates).toEqual([]);
   });
 
@@ -316,13 +301,6 @@ describe("all events", () => {
   it("turns a one-time event into a repeating one", () => {
     const schedule = changed(event({ rule: null }), "2026-12-30", { rule: WEDNESDAYS }, "all");
     expect(schedule).toEqual(event());
-  });
-
-  it("brings back a deleted date when the open one moves onto it", () => {
-    const schedule = deleteDates(event(), "2027-01-13", "this", 2);
-    const result = change(schedule, "2027-01-06", { date: "2027-01-13" }, "all");
-    expect(result.lost).toEqual([]);
-    expect(occurrenceOn(result.schedule, "2027-01-13")).toBeDefined();
   });
 
   it("moves the last day of the month with a month that has no 31st", () => {
@@ -394,9 +372,9 @@ describe("what the editor shows", () => {
     expect(fieldsOn(five, "2027-01-06")?.rule).toBe(`${WEDNESDAYS};UNTIL=20270127`);
   });
 
-  it("opens the next date when the one asked for is gone, and the last when none is left", () => {
-    const five = deleteDates(event({ rule: `${WEDNESDAYS};COUNT=5` }), "2027-01-06", "this", 2);
-    expect(nearestDate(five, "2027-01-06")).toBe("2027-01-13");
+  it("opens the next date when the event has none that day, and the last when none is left", () => {
+    const five = event({ rule: `${WEDNESDAYS};COUNT=5` });
+    expect(nearestDate(five, "2027-01-07")).toBe("2027-01-13");
     expect(nearestDate(five, "2027-06-01")).toBe("2027-01-27");
     expect(nearestDate(five, "2020-01-01")).toBe("2026-12-30");
   });
@@ -429,48 +407,6 @@ describe("cancelling", () => {
     schedule = setCancelled(schedule, "2027-01-20", "all", true);
     schedule = setCancelled(schedule, "2027-01-20", "all", false);
     expect(cancelledDates(schedule)).toEqual(["2027-01-06"]);
-  });
-});
-
-describe("deleting", () => {
-  it.each([
-    "this",
-    "following",
-    "all",
-  ] as const)("removes %s, and Undo leaves no trace", (scope) => {
-    let schedule = changed(event(), "2027-01-20", { name: "Movie Night" }, "this");
-    schedule = setCancelled(schedule, "2027-01-27", "this", true);
-    const deleted = deleteDates(schedule, "2027-01-13", scope, 5);
-    expectSound(deleted);
-    expect(dates(january(deleted))).toEqual(
-      {
-        all: [],
-        following: ["2026-12-30", "2027-01-06"],
-        this: ["2026-12-30", "2027-01-06", "2027-01-20", "2027-01-27", "2027-02-03"],
-      }[scope],
-    );
-    expect(restoreDates(deleted, 5)).toEqual(schedule);
-  });
-
-  it("puts back only what that deletion removed", () => {
-    let schedule = deleteDates(event(), "2027-01-06", "this", 2);
-    schedule = deleteDates(schedule, "2027-01-20", "following", 3);
-    expect(dates(january(restoreDates(schedule, 3)))).toEqual([
-      "2026-12-30",
-      "2027-01-13",
-      "2027-01-20",
-      "2027-01-27",
-      "2027-02-03",
-    ]);
-  });
-
-  it("can delete from the same date again after the event was made longer", () => {
-    let schedule = deleteDates(event(), "2027-01-13", "following", 2);
-    schedule = changed(schedule, "2026-12-30", { rule: WEDNESDAYS }, "all");
-    schedule = deleteDates(schedule, "2027-01-13", "following", 4);
-    expectSound(schedule);
-    expect(dates(january(schedule))).toEqual(["2026-12-30", "2027-01-06"]);
-    expect(dates(january(restoreDates(schedule, 4)))).toHaveLength(6);
   });
 });
 
@@ -517,20 +453,17 @@ class PlainList {
     readonly date: IsoDate;
     readonly base: Own;
     readonly own: Own;
-    deletedIn: number | null;
   }[];
 
   constructor(schedule: Schedule, last: IsoDate) {
     this.rows = occurrencesBetween(schedule, FIRST_DATE, last).map(
-      ({ date, originalDate: _, ...base }) => ({ base, date, deletedIn: null, own: {} }),
+      ({ date, originalDate: _, ...base }) => ({ base, date, own: {} }),
     );
   }
 
   private in(date: IsoDate, scope: Scope) {
     return this.rows.filter(
-      (row) =>
-        row.deletedIn === null &&
-        (scope === "all" || (scope === "following" ? row.date >= date : row.date === date)),
+      (row) => scope === "all" || (scope === "following" ? row.date >= date : row.date === date),
     );
   }
 
@@ -567,21 +500,8 @@ class PlainList {
     }
   }
 
-  delete(date: IsoDate, scope: Scope, revision: number): void {
-    for (const row of this.in(date, scope)) {
-      row.deletedIn = revision;
-    }
-  }
-
-  restore(revision: number): void {
-    for (const row of this.rows) {
-      row.deletedIn = row.deletedIn === revision ? null : row.deletedIn;
-    }
-  }
-
   occurrences() {
     return this.rows
-      .filter((row) => row.deletedIn === null)
       .map(({ base, date, own }) => ({ date, originalDate: date, ...base, ...own }))
       .sort((a, b) => (a.originalDate < b.originalDate ? -1 : 1));
   }
@@ -598,22 +518,18 @@ const RULES = [
 ];
 
 describe("random changes", () => {
-  it("to names, times, cancellations, and deletions match a plain list of dates", () => {
+  it("to names, times, and cancellations match a plain list of dates", () => {
     const LAST = "2027-09-01";
     for (let seed = 1; seed <= 150; seed += 1) {
       const { chance, pick } = randomNumbers(seed);
       let schedule = event({ rule: pick(RULES) });
       const plain = new PlainList(schedule, LAST);
-      for (let revision = 2; revision < 14; revision += 1) {
-        const live = [...occurrencesBetween(schedule, FIRST_DATE, LAST)].map(
-          (occurrence) => occurrence.originalDate,
+      for (let step = 0; step < 12; step += 1) {
+        const date = pick(
+          occurrencesBetween(schedule, FIRST_DATE, LAST).map(({ originalDate }) => originalDate),
         );
-        if (live.length === 0) {
-          break;
-        }
-        const date = pick(live);
         const scope = pick(["this", "this", "following", "all"] as const);
-        const action = pick(["change", "change", "change", "cancel", "restore", "delete"] as const);
+        const action = pick(["change", "change", "change", "cancel", "bringBack"] as const);
         if (action === "change") {
           const changes = {
             ...(chance(0.5) ? { name: pick(["A", "B", "Youth Night"]) } : {}),
@@ -622,15 +538,6 @@ describe("random changes", () => {
           };
           schedule = changed(schedule, date, changes, scope);
           plain.change(date, changes, scope);
-        } else if (action === "delete") {
-          const before = schedule;
-          schedule = deleteDates(schedule, date, scope, revision);
-          expect(restoreDates(schedule, revision)).toEqual(before);
-          if (chance(0.5)) {
-            schedule = before;
-          } else {
-            plain.delete(date, scope, revision);
-          }
         } else {
           schedule = setCancelled(schedule, date, scope, action === "cancel");
           plain.cancel(date, scope, action === "cancel");
@@ -647,18 +554,18 @@ describe("random changes", () => {
       const { chance, pick, whole } = randomNumbers(seed * 7919);
       let schedule = event({ rule: pick(RULES) });
       for (let step = 0; step < 6; step += 1) {
-        const live: IsoDate[] = [];
-        for (const date of liveDatesFrom(schedule, FIRST_DATE)) {
-          live.push(date);
-          if (live.length === 12) {
+        const all: IsoDate[] = [];
+        for (const date of originalDatesFrom(schedule, FIRST_DATE)) {
+          all.push(date);
+          if (all.length === 12) {
             break;
           }
         }
-        const date = pick(live);
+        const date = pick(all);
         const scope = pick(["following", "all"] as const);
         const shown = fieldsOn(schedule, date);
         if (shown === undefined) {
-          throw new Error("A live date shows nothing.");
+          throw new Error("A date shows nothing.");
         }
         const newDate = addDays(date, whole(-6, 10));
         if (chance(0.3)) {
@@ -686,9 +593,7 @@ describe("random changes", () => {
         expect(result.date).toBe(repeat.from);
         const after = fieldsOn(result.schedule, result.date);
         expect({ ...after, rule: null, seed }).toEqual({ ...next, rule: null, seed });
-        expect(
-          result.schedule.parts.filter((part) => part.deletedIn === null).at(-1)?.lastDate,
-        ).toBe(repeat.last);
+        expect(result.schedule.parts.at(-1)?.lastDate).toBe(repeat.last);
         if (scope === "following") {
           const until = result.date < date ? result.date : date;
           const earlier = (from: Schedule) =>

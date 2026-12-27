@@ -61,17 +61,26 @@ describe("migrations", () => {
     const journal = parseDrizzleMigrationJournal(await readJson("drizzle/meta/_journal.json"));
     const policy = parseModuleMigrationPolicy(await readJson("drizzle/meta/_ekklesia.json"));
 
-    expect(journal.entries.map((entry) => entry.tag)).toEqual(["0000_initial"]);
-    expect(policy.entries).toMatchObject([{ destructive: { mode: "none" }, tag: "0000_initial" }]);
+    expect(journal.entries.map((entry) => entry.tag)).toEqual([
+      "0000_initial",
+      "0001_published_events_stay",
+    ]);
+    expect(policy.entries).toMatchObject([
+      { destructive: { mode: "none" }, tag: "0000_initial" },
+      { destructive: { mode: "none" }, tag: "0001_published_events_stay" },
+    ]);
   });
 
-  it("never changes a migration once it is written", async () => {
-    const checksum = createHash("sha256")
-      .update(await read("drizzle/0000_initial.sql"))
-      .digest("hex");
-
-    // A schema change is a new migration, never an edit to this one.
-    expect(checksum).toBe("da8f533b2853a40c3f11f84350fc1876c07f858e02009a41de0274b351e04a5e");
+  // A schema change is a new migration, never an edit to one of these.
+  it.each([
+    ["0000_initial", "da8f533b2853a40c3f11f84350fc1876c07f858e02009a41de0274b351e04a5e"],
+    [
+      "0001_published_events_stay",
+      "1928a53e1b089972b0063a06a3f9ae1a2b09a6bde9ff2c31a918a3e94c4c085b",
+    ],
+  ])("never changes %s once it is written", async (tag, checksum) => {
+    const sql = await read(`drizzle/${tag}.sql`);
+    expect(createHash("sha256").update(sql).digest("hex")).toBe(checksum);
   });
 });
 

@@ -35,7 +35,7 @@ export type Applied =
       readonly schedule: Schedule;
       /** The original date of the one that was open, which may have a new one now. */
       readonly date: IsoDate;
-      /** Dates changed, cancelled, or deleted on their own that the new schedule no longer has. */
+      /** Dates changed or cancelled on their own that the new schedule no longer has. */
       readonly lost: readonly IsoDate[];
     }
   /** The new date is not after the last of the earlier dates, which stay as they are. */
@@ -46,7 +46,6 @@ export type Applied =
 const NOTHING_DIFFERENT = {
   cancelled: null,
   date: null,
-  deletedIn: null,
   details: null,
   name: null,
   place: null,
@@ -71,12 +70,7 @@ function withEnd(rule: Rule, end: RuleEnd | null): string {
 /** Splits the part that has `date`, so that one part starts there. */
 function startPartAt(parts: readonly EventPart[], date: IsoDate): readonly EventPart[] {
   return parts.flatMap((part) => {
-    if (
-      part.deletedIn !== null ||
-      part.rule === null ||
-      part.startDate >= date ||
-      !partHasDate(part, date)
-    ) {
+    if (part.rule === null || part.startDate >= date || !partHasDate(part, date)) {
       return [part];
     }
     const rule = readRule(part.rule);
@@ -95,13 +89,12 @@ function joinParts(parts: readonly EventPart[]): readonly EventPart[] {
   const joined: EventPart[] = [];
   const inOrder = parts.toSorted((a, b) => (a.startDate < b.startDate ? -1 : 1));
   for (const part of inOrder) {
-    const index = joined.findLastIndex((other) => other.deletedIn === null);
-    const before = joined[index];
-    const together = before && part.deletedIn === null ? joinedRule(before, part) : undefined;
+    const before = joined.at(-1);
+    const together = before && joinedRule(before, part);
     if (before === undefined || together === undefined) {
       joined.push(part);
     } else {
-      joined[index] = { ...before, lastDate: part.lastDate, rule: together };
+      joined[joined.length - 1] = { ...before, lastDate: part.lastDate, rule: together };
     }
   }
   return joined;
@@ -150,8 +143,7 @@ function tidy(parts: readonly EventPart[], dates: readonly EventDate[]): Schedul
 /** Splits off the parts a change is for, when it is not for one date alone. */
 function chosenParts(schedule: Schedule, date: IsoDate, scope: "following" | "all") {
   const parts = scope === "following" ? startPartAt(schedule.parts, date) : schedule.parts;
-  const isChosen = (part: EventPart): boolean =>
-    part.deletedIn === null && (scope === "all" || part.startDate >= date);
+  const isChosen = (part: EventPart): boolean => scope === "all" || part.startDate >= date;
   return {
     chosen: parts.filter(isChosen),
     others: parts.filter((part) => !isChosen(part)),
@@ -272,7 +264,7 @@ export function applyChanges(
   }
   const repeat = repeatFrom(shown, date, next);
   const from = repeat?.from ?? next.date;
-  const lastKept = others.filter((other) => other.deletedIn === null).at(-1)?.lastDate ?? null;
+  const lastKept = others.at(-1)?.lastDate ?? null;
   if (lastKept !== null && from <= lastKept) {
     return { tooEarly: lastKept };
   }
@@ -290,16 +282,13 @@ export function applyChanges(
 
   const result = { dates: [], parts: [...others, ...moved] };
   const lost: IsoDate[] = [];
-  const kept = otherDates.filter((other) => {
-    const { deletedIn, originalDate } = other;
+  const kept = otherDates.filter(({ originalDate }) => {
     const had = partOn(schedule, originalDate) !== undefined;
     const has = partOn(result, originalDate) !== undefined;
     if (originalDate !== from && had === has) {
       return true;
     }
-    // Nothing is lost when a deleted date stays gone, or when the opened date takes its place.
-    const staysGone = originalDate === from || (last !== null && originalDate > last);
-    if (had && (deletedIn === null || !staysGone)) {
+    if (had) {
       lost.push(originalDate);
     }
     return false;
@@ -336,32 +325,4 @@ export function setCancelled(
         : other,
     ),
   );
-}
-
-/** Takes dates off the calendar, marked with the revision that did it. */
-export function deleteDates(
-  schedule: Schedule,
-  date: IsoDate,
-  scope: Scope,
-  revision: number,
-): Schedule {
-  if (scope === "this") {
-    return changeOneDate(schedule, date, { deletedIn: revision });
-  }
-  const { chosen, others } = chosenParts(schedule, date, scope);
-  return tidy(
-    [...others, ...chosen.map((part) => ({ ...part, deletedIn: revision }))],
-    schedule.dates,
-  );
-}
-
-/** Puts back exactly what one revision deleted, or answers `undefined` when it deleted nothing. */
-export function restoreDates(schedule: Schedule, revision: number): Schedule | undefined {
-  const isDeleted = (row: { readonly deletedIn: number | null }) => row.deletedIn === revision;
-  if (!schedule.parts.some(isDeleted) && !schedule.dates.some(isDeleted)) {
-    return undefined;
-  }
-  const restore = <T extends { readonly deletedIn: number | null }>(row: T): T =>
-    isDeleted(row) ? { ...row, deletedIn: null } : row;
-  return tidy(schedule.parts.map(restore), schedule.dates.map(restore));
 }

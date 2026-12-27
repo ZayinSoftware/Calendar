@@ -1,0 +1,1 @@
+ALTER TABLE "calendar_events" ADD CONSTRAINT "calendar_events_published_stays_check" CHECK ("calendar_events"."state" <> 'deleted' or "calendar_events"."published_at" is null);

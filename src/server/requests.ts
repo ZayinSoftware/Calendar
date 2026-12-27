@@ -1,12 +1,4 @@
-import type {
-  CancelDates,
-  ChangeDates,
-  NewDraft,
-  PublishDraft,
-  RestoreDates,
-  SaveDraft,
-  Scope,
-} from "../shared/api.js";
+import type { CancelDates, NewDraft, PublishDraft, SaveDraft, Scope } from "../shared/api.js";
 import { type IsoDate, isDate } from "../shared/dates.js";
 import type { EventChanges, EventFields, EventTime } from "../shared/event.js";
 import { lastDateOf, parseRule } from "../shared/rule.js";
@@ -152,12 +144,6 @@ async function readBody<T>(request: Request, read: Reader<T>): Promise<T> {
   return read(body, "body");
 }
 
-const changeDates: Readers<ChangeDates> = {
-  date: readDate,
-  revision: readRevision,
-  scope: readScope,
-};
-
 export const readNewDraft = (request: Request) =>
   readBody(request, objectOf<NewDraft>({ fields: readFields }));
 
@@ -185,14 +171,16 @@ export const readPublishDraft = (request: Request) =>
     }),
   );
 
-export const readChangeDates = (request: Request) =>
-  readBody(request, objectOf<ChangeDates>(changeDates));
-
 export const readCancelDates = (request: Request) =>
-  readBody(request, objectOf<CancelDates>({ ...changeDates, cancelled: readBoolean }));
-
-export const readRestoreDates = (request: Request) =>
-  readBody(request, objectOf<RestoreDates>({ revision: readRevision }));
+  readBody(
+    request,
+    objectOf<CancelDates>({
+      cancelled: readBoolean,
+      date: readDate,
+      revision: readRevision,
+      scope: readScope,
+    }),
+  );
 
 /** Reads a query that has at most one of each of these names, and no others. */
 export function readQuery<Name extends string>(

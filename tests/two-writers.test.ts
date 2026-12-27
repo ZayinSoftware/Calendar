@@ -93,13 +93,12 @@ describe.runIf(server)("two people at once", () => {
   const statuses = (answers: readonly Answer<unknown>[]) =>
     answers.map(({ status }) => status).sort();
 
-  /** Live parts that share a date, straight from the table. */
+  /** Parts that share a date, straight from the table. */
   const overlaps = () =>
     database.sql(`
       select a.event_id from calendar_event_parts a join calendar_event_parts b
         on a.event_id = b.event_id and a.start_date < b.start_date
-        and coalesce(a.last_date, 'infinity') >= b.start_date
-        and a.deleted_in is null and b.deleted_in is null`);
+        and coalesce(a.last_date, 'infinity') >= b.start_date`);
 
   it("publish one draft once", async () => {
     const id = await publishedEvent();
@@ -129,9 +128,10 @@ describe.runIf(server)("two people at once", () => {
     ).toEqual([{ parts: 2, revision: 3 }]);
   });
 
-  it("undo a deletion while someone publishes a longer event", async () => {
+  it("bring dates back while someone publishes a longer event", async () => {
     const id = await publishedEvent();
-    await change(id, "delete", { date: "2027-01-13", revision: 2, scope: "following" });
+    const dates = { date: "2027-01-13", scope: "following" };
+    await change(id, "cancel", { ...dates, cancelled: true, revision: 2 });
     const now = (await ask<DraftAnswer>("write", "GET", `drafts/${id}?date=2026-12-30`)).body;
     const { body: draft } = await ask<DraftAnswer>("write", "PUT", `drafts/${id}`, {
       changes: { rule: "FREQ=DAILY" },
@@ -142,7 +142,7 @@ describe.runIf(server)("two people at once", () => {
     });
     const answers = await atOnce(
       id,
-      () => change(id, "restore", { revision: 3 }),
+      () => change(id, "cancel", { ...dates, cancelled: false, revision: 3 }),
       () => publish(draft, { scope: "all" }),
     );
     expect(statuses(answers)).toEqual([200, 409]);
