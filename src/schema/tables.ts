@@ -49,6 +49,10 @@ export const events = moduleTable(
     updatedAt: moment("updated_at").notNull().defaultNow(),
     publishedAt: moment("published_at"),
     deletedAt: moment("deleted_at"),
+    /** The draft that was published last, by its version, and the dates it was for. A page that never
+     * heard the answer asks again, and only this tells its own publish from someone else's. */
+    publishedDraft: uuid("published_draft"),
+    publishedScope: text("published_scope"),
   },
   (table) => [
     index("calendar_events_days_idx").on(table.state, table.lastDay, table.firstDay),
@@ -71,6 +75,14 @@ export const events = moduleTable(
       sql`${table.state} <> 'deleted' or ${table.publishedAt} is null`,
     ),
     check("calendar_events_days_check", sql`${table.lastDay} >= ${table.firstDay}`),
+    check(
+      "calendar_events_published_draft_check",
+      sql`(${table.publishedDraft} is null) = (${table.publishedScope} is null)`,
+    ),
+    check(
+      "calendar_events_published_scope_check",
+      sql`${table.publishedScope} in ('this', 'following', 'all')`,
+    ),
   ],
 );
 

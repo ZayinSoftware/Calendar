@@ -130,7 +130,13 @@ describe("a new event", () => {
     expect((await ask("read", "GET", "drafts")).status).toBe(403);
 
     expect((await ask<DraftsAnswer>("write", "GET", "drafts")).body.drafts).toEqual([
-      { fields: youthNight, id: saved.id, published: false, ready: false },
+      {
+        fields: youthNight,
+        id: saved.id,
+        published: false,
+        ready: false,
+        version: saved.draft?.version,
+      },
     ]);
 
     const { body, status } = await publish(saved);
@@ -218,6 +224,20 @@ describe("two people and one draft", () => {
     ).toBe(409);
   });
 
+  it("never deletes the changes made since an event was published, for one from before", async () => {
+    const before = await draft();
+    const { status } = await publish(before);
+    expect(status).toBe(200);
+    await change(before.id, "2027-01-06", { place: "Gym" });
+    const deleted = await ask(
+      "write",
+      "DELETE",
+      `drafts/${before.id}?version=${before.draft?.version}`,
+    );
+    expect(deleted).toMatchObject({ body: { code: "CALENDAR_DRAFT_CHANGED" }, status: 409 });
+    expect((await ask<DraftsAnswer>("write", "GET", "drafts")).body.drafts).toHaveLength(1);
+  });
+
   it("gives the second person who starts changing a published event the first one's draft", async () => {
     const { id } = await published();
     const first = await change(id, "2027-01-06", { place: "Gym" });
@@ -247,6 +267,7 @@ describe("changing a published event", () => {
         id,
         published: true,
         ready: true,
+        version: expect.any(String),
       },
     ]);
   });
@@ -458,6 +479,21 @@ describe("changing a published event", () => {
       draft: null,
       event: { id },
     });
+  });
+
+  it("is done once, however often its page has to ask", async () => {
+    const { id } = await published();
+    const { body: saved } = await change(id, "2027-01-06", { place: "Gym" });
+    const first = await publish(saved, { scope: "following" });
+    expect(first).toMatchObject({ body: { revision: 3 }, status: 200 });
+    expect(await publish(saved, { scope: "following" })).toEqual(first);
+    // For other dates it is another request, and there is no such draft any more.
+    expect(await publish(saved, { scope: "all" })).toMatchObject({
+      body: { code: "CALENDAR_DRAFT_CHANGED" },
+      status: 409,
+    });
+    const places = (await month()).map(({ place }) => place);
+    expect(places).toEqual(["Fellowship Hall", "Gym", "Gym", "Gym", "Gym", "Gym"]);
   });
 
   it("needs no scope for an event with one date", async () => {

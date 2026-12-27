@@ -198,100 +198,103 @@ export function Editor(props: {
         today={today}
       />
 
-      <div className="calendar-editor__name">
-        <input
-          aria-describedby={needsName ? `${heading}-name` : undefined}
-          aria-invalid={needsName || undefined}
-          aria-label="Event name"
-          autoComplete="off"
-          className="calendar-name ek-focusable"
-          maxLength={TEXT_LIMITS.name}
-          onChange={({ currentTarget }) => copy.edit({ name: currentTarget.value })}
-          placeholder="Event name"
-          ref={name}
-          value={fields.name}
-        />
-        {needsName ? (
-          <p className="ek-field__error" id={`${heading}-name`} role="alert">
-            Give the event a name first.
-          </p>
-        ) : undefined}
-      </div>
-
-      <div
-        className={
-          dates.length > 0 && !isNarrow
-            ? "calendar-editor__when calendar-editor__when--next"
-            : "calendar-editor__when"
-        }
-      >
-        <Panel>
-          <TimeFields
-            date={fields.date}
-            isTooLong={problems.days}
-            onDate={(date) => copy.moveTo(date)}
-            onTime={(time) => copy.edit({ time })}
-            time={fields.time}
+      {/* Typed while the event is being published, it would be neither published nor kept. */}
+      <div className="calendar-editor__form" inert={state.isPublishing}>
+        <div className="calendar-editor__name">
+          <input
+            aria-describedby={needsName ? `${heading}-name` : undefined}
+            aria-invalid={needsName || undefined}
+            aria-label="Event name"
+            autoComplete="off"
+            className="calendar-name ek-focusable"
+            maxLength={TEXT_LIMITS.name}
+            onChange={({ currentTarget }) => copy.edit({ name: currentTarget.value })}
+            placeholder="Event name"
+            ref={name}
+            value={fields.name}
           />
-          <RepeatFields
-            canStay={(rule) => repeatOf({ ...fields, rule }, event) !== undefined}
-            date={fields.date}
-            isEndWrong={problems.until}
-            onChange={(rule, date) => copy.edit({ date, rule })}
-            rule={fields.rule}
-            today={today}
-          />
-          {dates.length > 1 && isNarrow ? (
-            <p className="calendar-row__note">
-              Next:{" "}
-              {dates
-                .slice(1, 4)
-                .map((date) => dayAndMonth(date, today))
-                .join(", ")}
+          {needsName ? (
+            <p className="ek-field__error" id={`${heading}-name`} role="alert">
+              Give the event a name first.
             </p>
           ) : undefined}
-        </Panel>
-        {dates.length > 0 && !isNarrow ? (
-          <Panel title="Next dates">
-            <ul className="calendar-next">
-              {dates.map((date) => (
-                <li key={date}>{shortDate(date, today)}</li>
-              ))}
-            </ul>
-          </Panel>
-        ) : undefined}
-      </div>
+        </div>
 
-      <Panel>
-        <div className="calendar-editor__two">
-          <Field label="Where">
+        <div
+          className={
+            dates.length > 0 && !isNarrow
+              ? "calendar-editor__when calendar-editor__when--next"
+              : "calendar-editor__when"
+          }
+        >
+          <Panel>
+            <TimeFields
+              date={fields.date}
+              isTooLong={problems.days}
+              onDate={(date) => copy.moveTo(date)}
+              onTime={(time) => copy.edit({ time })}
+              time={fields.time}
+            />
+            <RepeatFields
+              canStay={(rule) => repeatOf({ ...fields, rule }, event) !== undefined}
+              date={fields.date}
+              isEndWrong={problems.until}
+              onChange={(rule, date) => copy.edit({ date, rule })}
+              rule={fields.rule}
+              today={today}
+            />
+            {dates.length > 1 && isNarrow ? (
+              <p className="calendar-row__note">
+                Next:{" "}
+                {dates
+                  .slice(1, 4)
+                  .map((date) => dayAndMonth(date, today))
+                  .join(", ")}
+              </p>
+            ) : undefined}
+          </Panel>
+          {dates.length > 0 && !isNarrow ? (
+            <Panel title="Next dates">
+              <ul className="calendar-next">
+                {dates.map((date) => (
+                  <li key={date}>{shortDate(date, today)}</li>
+                ))}
+              </ul>
+            </Panel>
+          ) : undefined}
+        </div>
+
+        <Panel>
+          <div className="calendar-editor__two">
+            <Field label="Where">
+              {(control) => (
+                <TextInput
+                  {...control}
+                  maxLength={TEXT_LIMITS.place}
+                  onChange={({ currentTarget }) => copy.edit({ place: currentTarget.value })}
+                  value={fields.place}
+                />
+              )}
+            </Field>
+            <VisibilityField
+              onChange={(visibility) => copy.edit({ visibility })}
+              value={fields.visibility}
+            />
+          </div>
+          <Field label="Details">
             {(control) => (
-              <TextInput
+              <textarea
                 {...control}
-                maxLength={TEXT_LIMITS.place}
-                onChange={({ currentTarget }) => copy.edit({ place: currentTarget.value })}
-                value={fields.place}
+                className="ek-control ek-focusable calendar-details"
+                maxLength={TEXT_LIMITS.details}
+                onChange={({ currentTarget }) => copy.edit({ details: currentTarget.value })}
+                rows={4}
+                value={fields.details}
               />
             )}
           </Field>
-          <VisibilityField
-            onChange={(visibility) => copy.edit({ visibility })}
-            value={fields.visibility}
-          />
-        </div>
-        <Field label="Details">
-          {(control) => (
-            <textarea
-              {...control}
-              className="ek-control ek-focusable calendar-details"
-              maxLength={TEXT_LIMITS.details}
-              onChange={({ currentTarget }) => copy.edit({ details: currentTarget.value })}
-              rows={4}
-              value={fields.details}
-            />
-          )}
-        </Field>
-      </Panel>
+        </Panel>
+      </div>
 
       {mainAction === undefined ? undefined : (
         <div className="calendar-editor__bottom">{mainAction}</div>
@@ -329,7 +332,7 @@ export function Editor(props: {
 
 /** Whether what was typed is stored. A new event nobody has typed in has nothing to store. */
 function SavedState({ state }: { readonly state: CopyState }): ReactElement {
-  const { latest, saving } = state;
+  const { isPublishing, latest, saving } = state;
   const isFailed = saving === "failed" || saving === "blocked";
   return (
     <span
@@ -338,11 +341,13 @@ function SavedState({ state }: { readonly state: CopyState }): ReactElement {
     >
       {isFailed
         ? "Not saved"
-        : saving === "saving"
-          ? "Saving…"
-          : latest !== null && latest.draft !== null
-            ? "Saved"
-            : ""}
+        : isPublishing
+          ? "Publishing…"
+          : saving === "saving"
+            ? "Saving…"
+            : latest !== null && latest.draft !== null
+              ? "Saved"
+              : ""}
     </span>
   );
 }

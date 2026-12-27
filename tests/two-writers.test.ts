@@ -116,6 +116,16 @@ describe.runIf(server)("two people at once", () => {
     expect(await overlaps()).toEqual([]);
   });
 
+  it("publish one draft to the same dates, which happens once and is true for both", async () => {
+    const id = await publishedEvent();
+    const { body: draft } = await save(id, "2027-01-13", { place: "Gym" }, null);
+    const again = () => publish(draft, { scope: "following" });
+    const answers = await atOnce(id, again, again);
+    expect(statuses(answers)).toEqual([200, 200]);
+    expect(answers.map(({ body }) => body.revision)).toEqual([3, 3]);
+    expect(await overlaps()).toEqual([]);
+  });
+
   it("split one event in two places, and only one of them does", async () => {
     const id = await publishedEvent();
     const from = (date: string) => () =>

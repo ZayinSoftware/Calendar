@@ -75,6 +75,8 @@ export interface DraftSummary {
   /** Whether these are changes to a published event. */
   readonly published: boolean;
   readonly ready: boolean;
+  /** The one these fields are from, so that nobody deletes a draft they have not seen. */
+  readonly version: string;
   readonly fields: EventFields;
 }
 
@@ -106,7 +108,8 @@ export interface CancelDates {
 }
 
 /** `POST events/:id/publish`. A new event needs only its draft's version. For changes, `date` is the
- * draft's own `fromDate`. */
+ * draft's own `fromDate`. Asking again for the same version and scope, after an answer that got lost,
+ * succeeds without publishing anything twice. */
 export interface PublishDraft {
   readonly version: string;
   readonly revision: number | null;

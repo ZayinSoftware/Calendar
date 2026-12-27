@@ -15,6 +15,13 @@
       "when": 1798332043608,
       "tag": "0001_published_events_stay",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798389720761,
+      "tag": "0002_published_draft",
+      "breakpoints": true
     }
   ]
 }

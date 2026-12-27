@@ -1,14 +1,15 @@
 import { useState } from "react";
 import type { Scope } from "../shared/api.js";
 import type { IsoDate } from "../shared/dates.js";
-import { currentOf, RequestError } from "./api.js";
+import { currentOf, isGone, RequestError } from "./api.js";
 import { shortDate } from "./words.js";
 import { isDateGone, type WorkingCopy } from "./working-copy.js";
 
-/** What has to be answered before a draft can be published. */
-type Question =
+/** What has to be answered before a draft can be published, and the version of it that is asked about. */
+type Question = { readonly version: string } & (
   | { readonly kind: "scope"; readonly scopes: readonly Scope[] }
-  | { readonly kind: "lost"; readonly scope: Scope; readonly dates: readonly IsoDate[] };
+  | { readonly kind: "lost"; readonly scope: Scope; readonly dates: readonly IsoDate[] }
+);
 
 export interface Publishing {
   readonly isBusy: boolean;
@@ -18,11 +19,13 @@ export interface Publishing {
   readonly askForName: () => void;
   /** Publishes what has a name, or asks what else has to be known first. */
   readonly start: () => Promise<void>;
+  /** Answers the question. */
   readonly publish: (scope: Scope, loseDates?: boolean) => Promise<void>;
   readonly stop: () => void;
 }
 
 const FAILED = "That didn't work. Try again.";
+const CHANGED = "Someone else has just changed this. Look it over, then publish it.";
 
 /** Publishes exactly what is on screen: everything is saved first, and a newer version stops it. */
 export function usePublishing(
@@ -32,44 +35,45 @@ export function usePublishing(
 ): Publishing {
   const [isBusy, setIsBusy] = useState(false);
   const [needsName, setNeedsName] = useState(false);
-  const [problem, setProblem] = useState<string>();
+  /** Holds only for the version of the draft it was about. */
+  const [problem, setProblem] = useState<{ readonly text: string; readonly version: unknown }>();
   const [question, setQuestion] = useState<Question>();
+
+  const versionNow = () => copy.state().latest?.draft?.version;
+  const say = (text: string) => setProblem({ text, version: versionNow() });
 
   const stop = () => {
     setQuestion(undefined);
     setProblem(undefined);
   };
 
-  const publish = async (scope: Scope, loseDates = false) => {
-    const { latest } = copy.state();
-    if (latest?.draft == null) {
-      return;
-    }
-    const { draft, event } = latest;
+  const publishVersion = async (version: string, scope: Scope, loseDates: boolean) => {
     setIsBusy(true);
     setProblem(undefined);
     try {
-      await copy.publish({
-        date: draft.fromDate,
-        loseDates,
-        revision: event?.revision ?? null,
-        scope,
-        version: draft.version,
-      });
-      onPublished();
+      if (await copy.publish(version, { loseDates, scope })) {
+        onPublished();
+      } else {
+        setQuestion(undefined);
+        say(CHANGED);
+      }
     } catch (error) {
       const failure = error instanceof RequestError ? error.failure : {};
       const current = currentOf(error);
       if (current !== undefined) {
         setQuestion(undefined);
         copy.adopt(current);
-        setProblem("Someone else has just changed this. Look it over, then publish it.");
+        say(CHANGED);
+      } else if (isGone(error)) {
+        // The page says so once it has looked for the draft itself.
+        setQuestion(undefined);
+        await copy.refresh();
       } else if (failure.code === "CALENDAR_DATES_LOST") {
-        setQuestion({ dates: failure.dates ?? [], kind: "lost", scope });
+        setQuestion({ dates: failure.dates ?? [], kind: "lost", scope, version });
       } else {
         // Said in the dialog that asked which dates, or on the page.
         setQuestion((asked) => (asked?.kind === "lost" ? undefined : asked));
-        setProblem(
+        say(
           failure.code === "CALENDAR_DATE_TOO_EARLY" && failure.date !== undefined
             ? `Choose a date after ${shortDate(failure.date, today)}, the last one before this change.`
             : FAILED,
@@ -91,8 +95,9 @@ export function usePublishing(
       return;
     }
     const { draft, event } = latest;
+    const { version } = draft;
     if (event?.manyDates !== true) {
-      await publish("all");
+      await publishVersion(version, "all", false);
       return;
     }
     // A repeat belongs to more than one date.
@@ -100,6 +105,7 @@ export function usePublishing(
     setQuestion({
       kind: "scope",
       scopes: draft.changes.rule === undefined ? scopes : scopes.slice(1),
+      version,
     });
   };
 
@@ -107,8 +113,12 @@ export function usePublishing(
     askForName: () => setNeedsName(true),
     isBusy,
     needsName,
-    problem,
-    publish,
+    problem: problem?.version === versionNow() ? problem?.text : undefined,
+    publish: async (scope, loseDates = false) => {
+      if (question !== undefined) {
+        await publishVersion(question.version, scope, loseDates);
+      }
+    },
     question,
     start,
     stop,

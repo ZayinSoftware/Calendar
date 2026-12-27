@@ -86,24 +86,26 @@ function Tools(props: OpenedEvent & { readonly onLeave: () => void }): ReactElem
   if (!can.write || gone) {
     return undefined;
   }
-  const items: MenuItem[] = event.draft
-    ? [
-        {
-          label: "Delete draft",
-          onSelect: () => {
-            onLeave();
-            deleteDraft(event.eventId);
+  const { version } = event;
+  const items: MenuItem[] =
+    version !== undefined
+      ? [
+          {
+            label: "Delete draft",
+            onSelect: () => {
+              onLeave();
+              deleteDraft(event.eventId, version);
+            },
           },
-        },
-      ]
-    : can.publish
-      ? actionsFor(answer ?? event, (action) => {
-          if (answer !== undefined) {
-            onLeave();
-            act(action, answer);
-          }
-        })
-      : [];
+        ]
+      : can.publish
+        ? actionsFor(answer ?? event, (action) => {
+            if (answer !== undefined) {
+              onLeave();
+              act(action, answer);
+            }
+          })
+        : [];
   return (
     <>
       <EditLink date={event.originalDate} id={event.eventId} />
