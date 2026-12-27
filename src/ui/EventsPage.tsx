@@ -18,6 +18,7 @@ import { eventPath } from "./location.js";
 import { MarkedName } from "./marks.js";
 import { publishedEvent, type ShownEvent } from "./month-layout.js";
 import { NewEventButton } from "./parts.js";
+import { RetryNotice } from "./RetryNotice.js";
 import { TimeZoneNotice } from "./TimeZoneNotice.js";
 import { useLoaded } from "./use-loaded.js";
 import { repeatInWords, whenItStarts } from "./words.js";
@@ -125,12 +126,18 @@ export function EventsPage(): ReactElement {
         api.upcoming(key, signal),
         api.past(key, undefined, signal),
       ]);
-      return { drafts: drafts.filter((draft) => draftMatches(draft, key)), past, upcoming };
+      return {
+        drafts: drafts.filter((draft) => draftMatches(draft, key)),
+        past,
+        search: key,
+        upcoming,
+      };
     },
     [api, can.write],
   );
   const { answer, failed, latest, reload } = useLoaded(search, load, changes);
-  // While someone types, the last results stay, instead of a flash of nothing for each letter.
+  // While someone types, the last results stay, instead of a flash of nothing for each letter. They go
+  // on being what they were found with, so their next page is too.
   const shown = answer ?? latest;
 
   return (
@@ -161,7 +168,8 @@ export function EventsPage(): ReactElement {
       ) : (
         <>
           <TimeZoneNotice church={shown.upcoming.church} />
-          <Lists {...shown} onOpen={setOpen} search={search} />
+          {failed ? <RetryNotice onRetry={reload} /> : undefined}
+          <Lists {...shown} onOpen={setOpen} />
           {open === undefined ? undefined : (
             <EventDialog
               event={open}
@@ -217,6 +225,13 @@ function Lists(props: {
   );
 }
 
+/** The pages someone asked for after one first page. */
+interface OlderPages {
+  readonly after: EventsAnswer;
+  readonly pages: readonly EventsAnswer[];
+  readonly state?: "failed" | "loading" | undefined;
+}
+
 /** Past events a page at a time, starting from the page that came with the others. */
 function PastPages(props: {
   readonly past: EventsAnswer;
@@ -225,23 +240,22 @@ function PastPages(props: {
 }): ReactElement {
   const { past, search } = props;
   const { api } = useCalendar();
-  const [older, setOlder] = useState<{
-    readonly after: EventsAnswer;
-    readonly pages: readonly EventsAnswer[];
-  }>({ after: past, pages: [] });
-  const [state, setState] = useState<"failed" | "loading">();
-  // A newer first page starts over.
-  const pages = [past, ...(older.after === past ? older.pages : [])];
+  const [asked, setAsked] = useState<OlderPages>({ after: past, pages: [] });
+  // A newer first page, or one for other words, starts over.
+  const older = asked.after === past ? asked : { after: past, pages: [] };
+  const pages = [past, ...older.pages];
   const next = pages.at(-1)?.next ?? null;
 
   const showMore = async () => {
-    setState("loading");
+    // What arrives after someone has moved on belongs to a list that is gone.
+    const settle = (change: Partial<OlderPages>) =>
+      setAsked((now) => (now.after === past ? { ...now, state: undefined, ...change } : now));
+    setAsked({ ...older, state: "loading" });
     try {
       const page = await api.past(search, next ?? undefined, new AbortController().signal);
-      setOlder({ after: past, pages: [...pages.slice(1), page] });
-      setState(undefined);
+      settle({ pages: [...older.pages, page] });
     } catch {
-      setState("failed");
+      settle({ state: "failed" });
     }
   };
 
@@ -249,8 +263,8 @@ function PastPages(props: {
     <>
       <ul className="calendar-list">{props.rows(pages.flatMap(({ events }) => events))}</ul>
       {next === null ? undefined : (
-        <Button disabled={state === "loading"} onClick={() => void showMore()}>
-          {state === "failed" ? "Try again" : "Show more"}
+        <Button disabled={older.state === "loading"} onClick={() => void showMore()}>
+          {older.state === "failed" ? "Try again" : "Show more"}
         </Button>
       )}
     </>

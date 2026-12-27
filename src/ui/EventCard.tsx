@@ -22,6 +22,7 @@ import { nameOf } from "./marks.js";
 import type { ShownEvent } from "./month-layout.js";
 import { EditLink } from "./parts.js";
 import { placeCard } from "./place-card.js";
+import { RetryNotice } from "./RetryNotice.js";
 import { useLoaded } from "./use-loaded.js";
 import { repeatInWords, whenInFull } from "./words.js";
 
@@ -35,6 +36,9 @@ interface OpenedEvent {
   /** The server's answer, which says what can be done to it. */
   readonly answer: EventAnswer | undefined;
   readonly gone: boolean;
+  /** Set once the details, or a newer version of them, did not load. */
+  readonly problem: string | undefined;
+  readonly reload: () => void;
 }
 
 /** The event as it is now. What the page already knew of it shows at once; the rest follows. */
@@ -59,12 +63,19 @@ function useEvent(event: ShownEvent): OpenedEvent {
     },
     [api, draft, eventId, originalDate],
   );
-  const { answer } = useLoaded(`${eventId}/${originalDate}`, load, changes);
+  const { answer, failed, reload } = useLoaded(`${eventId}/${originalDate}`, load, changes);
   if (answer === undefined || answer === "gone") {
-    return { answer: undefined, event, gone: answer === "gone" };
+    const problem = failed && answer === undefined ? "The details didn't load." : undefined;
+    return { answer: undefined, event, gone: answer === "gone", problem, reload };
   }
   const { cancelled, fields } = answer;
-  return { answer, event: { ...event, ...fields, cancelled }, gone: false };
+  return {
+    answer,
+    event: { ...event, ...fields, cancelled },
+    gone: false,
+    problem: failed ? "This may be out of date." : undefined,
+    reload,
+  };
 }
 
 /** What someone can do to the event that is open. Closing goes first, so that the focus has a place to
@@ -180,7 +191,8 @@ function CloseButton({ onClick }: { readonly onClick: () => void }): ReactElemen
   );
 }
 
-function Body({ event, gone, today }: OpenedEvent & { readonly today: IsoDate }): ReactElement {
+function Body(props: OpenedEvent & { readonly today: IsoDate }): ReactElement {
+  const { event, gone, problem, reload, today } = props;
   return (
     <div className="calendar-card__body">
       {gone ? (
@@ -188,6 +200,7 @@ function Body({ event, gone, today }: OpenedEvent & { readonly today: IsoDate })
       ) : (
         <EventLines event={event} today={today} />
       )}
+      {problem === undefined ? undefined : <RetryNotice onRetry={reload}>{problem}</RetryNotice>}
     </div>
   );
 }
@@ -284,7 +297,15 @@ export function EventPopover(
           <CloseButton onClick={closeAndReturn} />
         </div>
       </header>
-      <Body {...opened} today={props.today} />
+      <Body
+        {...opened}
+        reload={() => {
+          // The button leaves with the notice, and the keyboard would be left outside the card.
+          card.current?.focus();
+          opened.reload();
+        }}
+        today={props.today}
+      />
     </div>
   );
 }

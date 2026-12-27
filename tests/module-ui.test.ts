@@ -24,7 +24,8 @@ import {
 const READ = ["calendar.events.read"];
 const WRITE = [...READ, "calendar.events.write"];
 
-/** What the server would answer, by the path and query asked for. Anything else is a 404. */
+/** What the server would answer, by the path and query asked for: an answer, or how to get one. Anything
+ * else is a 404. */
 type Answers = Record<string, unknown>;
 let answers: Answers;
 let asked: string[];
@@ -72,14 +73,13 @@ const draft: DraftSummary = {
 const mount = (options: Omit<MountOptions, "request">) =>
   mountCalendar({
     ...options,
-    request: (to) => {
+    request: async (to) => {
       asked.push(to);
-      const answer = answers[to];
-      return Promise.resolve(
-        Response.json(answer ?? { code: "CALENDAR_NOT_FOUND" }, {
-          status: answer === undefined ? 404 : 200,
-        }),
-      );
+      const found = answers[to];
+      const answer: unknown = typeof found === "function" ? await found() : found;
+      return Response.json(answer ?? { code: "CALENDAR_NOT_FOUND" }, {
+        status: answer === undefined ? 404 : 200,
+      });
     },
   });
 
@@ -96,6 +96,30 @@ beforeEach(() => {
 });
 
 afterEach(closeCalendar);
+
+/** No answer at all: the network is down. */
+const offline = () => Promise.reject(new TypeError("Failed to fetch"));
+
+/** An answer that arrives when the test says so. */
+function later(): {
+  readonly answer: () => Promise<unknown>;
+  readonly arrive: (body: unknown) => Promise<void>;
+} {
+  const { promise, resolve } = Promise.withResolvers<unknown>();
+  return {
+    answer: () => promise,
+    arrive: async (body) => {
+      resolve(body);
+      await settle();
+    },
+  };
+}
+
+/** Someone looks at this tab again. */
+async function comeBack(): Promise<void> {
+  document.dispatchEvent(new Event("visibilitychange"));
+  await settle();
+}
 
 describe("the built artifact", () => {
   it("is where the manifest says, with everything it needs inside", async () => {
@@ -230,10 +254,53 @@ describe("the month", () => {
   it("asks again when someone comes back to the tab", async () => {
     const container = await mount({ permissions: READ });
     answers.occurrences = { church, occurrences: [shown({ name: "Carols" })] };
-    document.dispatchEvent(new Event("visibilitychange"));
-    await settle();
+    await comeBack();
     expect(container.textContent).toContain("Carols");
     expect(container.textContent).not.toContain("Youth Night");
+  });
+
+  it("says when what it shows could not be loaded again, and tries again", async () => {
+    const container = await mount({ permissions: READ });
+    answers.occurrences = offline;
+    await comeBack();
+    expect(button(container, /Youth Night/)).toBeDefined();
+    expect(container.textContent).toContain("This may be out of date.");
+    await press(container, /Try again/);
+    expect(container.textContent).toContain("This may be out of date.");
+
+    answers.occurrences = {
+      church,
+      occurrences: [{ ...shown({ name: "Youth Night" }), cancelled: true }],
+    };
+    await press(container, /Try again/);
+    expect(button(container, /Youth Night\s*, cancelled/)).toBeDefined();
+    expect(container.textContent).not.toContain("This may be out of date.");
+  });
+
+  it("says so about an event that is open, too", async () => {
+    const event = "events/Youth Night?date=2026-12-30";
+    const details = answers[event];
+    answers[event] = offline;
+    const container = await mount({ permissions: READ });
+    await press(container, /Youth Night/);
+    const card = container.querySelector<HTMLElement>("[role=dialog]");
+    expect(card?.textContent).toContain("Wed, Dec 30, 6:30 – 8 PM");
+    expect(card?.textContent).toContain("The details didn't load.");
+    answers[event] = details;
+    await press(container, /Try again/);
+    expect(card?.textContent).toContain("Games, worship and small groups.");
+    expect(card?.textContent).not.toContain("didn't load");
+    // The keyboard stays on the card, so Escape still closes it.
+    expect(document.activeElement).toBe(card);
+
+    answers[event] = offline;
+    await comeBack();
+    expect(card?.textContent).toContain("Games, worship and small groups.");
+    expect(card?.textContent).toContain("This may be out of date.");
+    answers[event] = opened({ name: "Youth Night", place: "Gym" });
+    await press(container, /Try again/);
+    expect(card?.textContent).toContain("Gym");
+    expect(card?.textContent).not.toContain("This may be out of date.");
   });
 
   it("warns while its time zone setting names no zone", async () => {
@@ -290,6 +357,73 @@ describe("the Events page", () => {
     expect(container.textContent).not.toContain("Show more");
   });
 
+  const type = (container: HTMLElement, words: string) => {
+    const search = container.querySelector("input");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(search, words);
+    search?.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  /** The names listed under Past. */
+  const past = (container: HTMLElement) =>
+    [...container.querySelectorAll("section")]
+      .filter((section) => section.querySelector("h2")?.textContent === "Past")
+      .flatMap((section) => [...section.querySelectorAll("strong")].map((one) => one.textContent));
+  const page = (name: string, next: string | null = null) => ({
+    church,
+    events: [shown({ name })],
+    next,
+  });
+
+  it("keeps a page and the next one to the same search", async () => {
+    answers["events?list=past"] = page("Carols", "x_1");
+    answers["events?after=x_1&list=past"] = page("Harvest Supper");
+    const found = later();
+    answers["events?list=past&search=picnic"] = found.answer;
+    answers["events?list=upcoming&search=picnic"] = NOTHING;
+    const container = await openEvents(READ);
+    type(container, "picnic");
+    await vi.waitFor(() => expect(asked).toContain("events?list=past&search=picnic"));
+
+    // The first list is still there while the new one is on its way, and so is its next page.
+    await press(container, /Show more/);
+    expect(past(container)).toEqual(["Carols", "Harvest Supper"]);
+    await found.arrive(page("Picnic"));
+    expect(past(container)).toEqual(["Picnic"]);
+    expect(asked.filter((to) => to.includes("after="))).toEqual(["events?after=x_1&list=past"]);
+  });
+
+  it("leaves out a page that arrives after the list it was for is gone", async () => {
+    answers["events?list=past"] = page("Carols", "x_1");
+    const late = later();
+    answers["events?after=x_1&list=past"] = late.answer;
+    answers["events?list=past&search=picnic"] = page("Picnic", "y_1");
+    answers["events?after=y_1&list=past&search=picnic"] = page("Picnic by the lake");
+    answers["events?list=upcoming&search=picnic"] = NOTHING;
+    const container = await openEvents(READ);
+    await press(container, /Show more/);
+    expect((button(container, /Show more/) as HTMLButtonElement).disabled).toBe(true);
+
+    type(container, "picnic");
+    await vi.waitFor(() => expect(past(container)).toEqual(["Picnic"]));
+    // Waiting for the other list's page does not hold this one up.
+    await press(container, /Show more/);
+    expect(past(container)).toEqual(["Picnic", "Picnic by the lake"]);
+    await late.arrive(page("Harvest Supper"));
+    expect(past(container)).toEqual(["Picnic", "Picnic by the lake"]);
+  });
+
+  it("says when its list could not be loaded again, and tries again", async () => {
+    const container = await openEvents(READ);
+    answers["events?list=upcoming"] = offline;
+    await comeBack();
+    expect(container.textContent).toContain("Youth Night");
+    expect(container.textContent).toContain("This may be out of date.");
+    answers["events?list=upcoming"] = page("Carols");
+    await press(container, /Try again/);
+    expect(container.textContent).toContain("Carols");
+    expect(container.textContent).not.toContain("Youth Night");
+    expect(container.textContent).not.toContain("This may be out of date.");
+  });
+
   it("searches all of them", async () => {
     answers["events?list=upcoming&search=carol"] = {
       church,
@@ -298,12 +432,7 @@ describe("the Events page", () => {
     };
     answers["events?list=past&search=carol"] = NOTHING;
     const container = await openEvents(WRITE);
-    const search = container.querySelector("input");
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
-      search,
-      " carol ",
-    );
-    search?.dispatchEvent(new Event("input", { bubbles: true }));
+    type(container, " carol ");
     await vi.waitFor(() => expect(container.textContent).toContain("Carols"));
     expect(container.textContent).not.toContain("Youth Night");
     expect(container.textContent).not.toContain("New Year’s Prayer");

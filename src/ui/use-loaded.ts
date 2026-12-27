@@ -5,7 +5,7 @@ export interface Loaded<T> {
   readonly answer: T | undefined;
   /** The newest answer for any key, to keep on screen until this one's arrives. */
   readonly latest: T | undefined;
-  /** Whether the last attempt for this key failed. */
+  /** Whether the last attempt for this key failed. An `answer` from before it may be out of date. */
   readonly failed: boolean;
   readonly reload: () => void;
 }

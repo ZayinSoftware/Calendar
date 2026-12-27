@@ -7,6 +7,7 @@ import { useCalendar } from "./calendar-context.js";
 import { Editor } from "./Editor.js";
 import { EventLines, EventTitle } from "./EventCard.js";
 import { BackLink, type Place } from "./parts.js";
+import { RetryNotice } from "./RetryNotice.js";
 import { useLoaded } from "./use-loaded.js";
 import { newFields, WorkingCopy } from "./working-copy.js";
 
@@ -142,6 +143,7 @@ function ReadingEvent({ back, church, date, id }: OpenEventProps): ReactElement 
   return (
     <>
       <BackLink place={back} />
+      {failed ? <RetryNotice onRetry={reload} /> : undefined}
       <article className="calendar-reading">
         <h1 className="calendar-card__title">
           <EventTitle cancelled={cancelled} draft={false} name={fields.name} />
