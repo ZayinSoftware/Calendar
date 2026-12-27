@@ -565,7 +565,7 @@ describe("the Events list", () => {
     vi.setSystemTime(new Date("2027-03-15T05:10:00Z"));
     const during = await list("list=upcoming");
     expect(during.church.today).toBe("2027-03-15");
-    expect(during.events.map(({ occurrence }) => occurrence.date)).toEqual(["2027-03-14"]);
+    expect(during.events.map(({ date }) => date)).toEqual(["2027-03-14"]);
     expect(names(await list("list=past"))).toEqual([]);
 
     vi.setSystemTime(new Date("2027-03-15T05:30:00Z"));
