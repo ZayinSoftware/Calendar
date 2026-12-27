@@ -16,6 +16,7 @@ import { type CalendarApi, RequestError } from "./api.js";
 import { nameOf } from "./marks.js";
 import type { ShownEvent } from "./month-layout.js";
 import { placeCard } from "./place-card.js";
+import { RetryNotice } from "./RetryNotice.js";
 import { useLoaded } from "./use-loaded.js";
 import { repeatInWords, whenInFull } from "./words.js";
 
@@ -25,11 +26,16 @@ interface CardProps {
   readonly today: IsoDate;
 }
 
-/** The event as it is now. What the page already knew of it shows at once; the rest follows. */
-function useEvent({ api, event }: CardProps): {
+interface OpenedEvent {
   readonly event: ShownEvent;
   readonly gone: boolean;
-} {
+  /** Set once the details, or a newer version of them, did not load. */
+  readonly problem: string | undefined;
+  readonly reload: () => void;
+}
+
+/** The event as it is now. What the page already knew of it shows at once; the rest follows. */
+function useEvent({ api, event }: CardProps): OpenedEvent {
   const { draft, eventId, originalDate } = event;
   const load = useCallback(
     async (_key: string, signal: AbortSignal) => {
@@ -49,11 +55,17 @@ function useEvent({ api, event }: CardProps): {
     },
     [api, draft, eventId, originalDate],
   );
-  const { answer } = useLoaded(`${eventId}/${originalDate}`, load);
+  const { answer, failed, reload } = useLoaded(`${eventId}/${originalDate}`, load);
   if (answer === undefined || answer === "gone") {
-    return { event, gone: answer === "gone" };
+    const problem = failed && answer === undefined ? "The details didn't load." : undefined;
+    return { event, gone: answer === "gone", problem, reload };
   }
-  return { event: { ...event, ...answer.fields, cancelled: answer.cancelled }, gone: false };
+  return {
+    event: { ...event, ...answer.fields, cancelled: answer.cancelled },
+    gone: false,
+    problem: failed ? "This may be out of date." : undefined,
+    reload,
+  };
 }
 
 function Line({ children, icon }: { readonly children: ReactNode; readonly icon: ReactNode }) {
@@ -88,7 +100,19 @@ function EventLines({ event, today }: Omit<CardProps, "api">): ReactElement {
   );
 }
 
-const Gone = () => <p className="calendar-card__details">This is no longer on the calendar.</p>;
+function Body(props: OpenedEvent & { readonly today: IsoDate }): ReactElement {
+  const { event, gone, problem, reload, today } = props;
+  return (
+    <div className="calendar-card__body">
+      {gone ? (
+        <p className="calendar-card__details">This is no longer on the calendar.</p>
+      ) : (
+        <EventLines event={event} today={today} />
+      )}
+      {problem === undefined ? undefined : <RetryNotice onRetry={reload}>{problem}</RetryNotice>}
+    </div>
+  );
+}
 
 function Title({ event }: { readonly event: ShownEvent }): ReactElement {
   return (
@@ -102,7 +126,7 @@ function Title({ event }: { readonly event: ShownEvent }): ReactElement {
 
 /** An event's details in front of the page: on a phone, and from a list. */
 export function EventDialog(props: CardProps & { readonly onClose: () => void }): ReactElement {
-  const { event, gone } = useEvent(props);
+  const opened = useEvent(props);
   return (
     <Dialog
       actions={<Button onClick={props.onClose}>Close</Button>}
@@ -111,13 +135,11 @@ export function EventDialog(props: CardProps & { readonly onClose: () => void })
       open
       title={
         <span className="calendar-card__title">
-          <Title event={event} />
+          <Title event={opened.event} />
         </span>
       }
     >
-      <div className="calendar-card__body">
-        {gone ? <Gone /> : <EventLines event={event} today={props.today} />}
-      </div>
+      <Body {...opened} today={props.today} />
     </Dialog>
   );
 }
@@ -133,7 +155,7 @@ export function EventPopover(
   },
 ): ReactElement {
   const { anchor, onClose } = props;
-  const { event, gone } = useEvent(props);
+  const opened = useEvent(props);
   const titleId = useId();
   const card = useRef<HTMLDivElement>(null);
 
@@ -207,15 +229,21 @@ export function EventPopover(
     >
       <header className="calendar-card__top">
         <h2 className="calendar-card__title" id={titleId}>
-          <Title event={event} />
+          <Title event={opened.event} />
         </h2>
         <IconButton label="Close" onClick={closeAndReturn} size="sm" variant="quiet">
           <X aria-hidden="true" size={16} />
         </IconButton>
       </header>
-      <div className="calendar-card__body">
-        {gone ? <Gone /> : <EventLines event={event} today={props.today} />}
-      </div>
+      <Body
+        {...opened}
+        reload={() => {
+          // The button leaves with the notice, and the keyboard would be left outside the card.
+          card.current?.focus();
+          opened.reload();
+        }}
+        today={props.today}
+      />
     </div>
   );
 }

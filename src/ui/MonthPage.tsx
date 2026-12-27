@@ -7,6 +7,7 @@ import type { CalendarApi } from "./api.js";
 import { DayPicker } from "./DayPicker.js";
 import { MonthGrid } from "./MonthGrid.js";
 import { draftEvents, publishedEvent } from "./month-layout.js";
+import { RetryNotice } from "./RetryNotice.js";
 import { TimeZoneNotice } from "./TimeZoneNotice.js";
 import { useLoaded } from "./use-loaded.js";
 import { monthTitle } from "./words.js";
@@ -97,6 +98,7 @@ export function MonthPage(props: {
         </Button>
       </header>
       <TimeZoneNotice church={latest.church} />
+      {failed && answer !== undefined ? <RetryNotice onRetry={reload} /> : undefined}
       {failed && answer === undefined ? (
         retry
       ) : isNarrow ? (
