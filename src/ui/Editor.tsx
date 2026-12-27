@@ -36,7 +36,7 @@ import { BackLink, type Place } from "./parts.js";
 import { RepeatFields } from "./RepeatFields.js";
 import { ScopeDialog } from "./ScopeDialog.js";
 import { TimeFields } from "./TimeFields.js";
-import { usePublishing } from "./use-publishing.js";
+import { CHANGED, usePublishing } from "./use-publishing.js";
 import { dayAndMonth, shortDate } from "./words.js";
 import {
   type CopyState,
@@ -72,8 +72,8 @@ export function Editor(props: {
   readonly back: Place;
   readonly copy: WorkingCopy;
   readonly isNarrow: boolean;
-  /** Throws the draft away. */
-  readonly onDiscard: () => Promise<void>;
+  /** Throws the draft away, or only this version of it. */
+  readonly onDiscard: (version?: string) => Promise<void>;
   readonly onPublished: () => void;
   /** The date someone asked for. A draft that was already begun may be about another one. */
   readonly requested: IsoDate | undefined;
@@ -91,7 +91,8 @@ export function Editor(props: {
   const publishing = usePublishing(copy, today, props.onPublished);
   // Someone has to choose first.
   const isWaiting = state.newer !== null || isDateGone(state);
-  const [isDiscarding, setIsDiscarding] = useState(false);
+  /** The version of the draft that someone is asked about. */
+  const [discarding, setDiscarding] = useState<{ readonly version: string | undefined }>();
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, for an event with nothing in it yet.
   useEffect(() => {
@@ -117,6 +118,15 @@ export function Editor(props: {
     }
   };
 
+  const askToDiscard = async () => {
+    const isSaved = await copy.flush();
+    const { latest: stored, newer } = copy.state();
+    if (newer === null) {
+      // What could not be stored may still be, so then it is asked about whatever version that makes.
+      setDiscarding({ version: isSaved ? stored?.draft?.version : undefined });
+    }
+  };
+
   const items: MenuItem[] = [
     ...(event !== null && can.publish
       ? actionsFor(event, (action) => {
@@ -125,7 +135,7 @@ export function Editor(props: {
         })
       : []),
     ...(!isNew && hasDraft
-      ? [{ label: "Discard changes", onSelect: () => setIsDiscarding(true) }]
+      ? [{ label: "Discard changes", onSelect: () => void askToDiscard() }]
       : []),
     ...(isNew && latest !== null
       ? [{ label: "Delete draft", onSelect: () => void props.onDiscard() }]
@@ -317,12 +327,12 @@ export function Editor(props: {
       <ConfirmationDialog
         confirmLabel="Discard changes"
         description="The event stays as it is published."
-        onCancel={() => setIsDiscarding(false)}
+        onCancel={() => setDiscarding(undefined)}
         onConfirm={() => {
-          setIsDiscarding(false);
-          void props.onDiscard();
+          setDiscarding(undefined);
+          void props.onDiscard(discarding?.version);
         }}
-        open={isDiscarding}
+        open={discarding !== undefined}
         title="Discard these changes?"
         tone="destructive"
       />
@@ -416,7 +426,10 @@ function Notices(props: {
       {props.problem === undefined ? undefined : (
         <InlineNotice tone="danger">{props.problem}</InlineNotice>
       )}
-      {draft !== null && event !== null && draft.fromRevision !== event.revision ? (
+      {draft !== null &&
+      event !== null &&
+      draft.fromRevision !== event.revision &&
+      props.problem !== CHANGED ? (
         <InlineNotice tone="warning">
           The event has changed since these changes were made. Look them over before you publish.
         </InlineNotice>

@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { DraftAnswer, DraftsAnswer, Scope } from "../src/shared/api.js";
 import type { EventFields } from "../src/shared/event.js";
 import { type CalendarApi, createApi, newId } from "../src/ui/api.js";
-import { isDateGone, newFields, WorkingCopy } from "../src/ui/working-copy.js";
+import { isDateGone, newFields, type Reviewed, WorkingCopy } from "../src/ui/working-copy.js";
 import { type Ask, openCalendar } from "./support/calendar.js";
 import { openTestDatabase, type TestDatabase } from "./support/database.js";
 
@@ -86,11 +86,17 @@ async function publishElsewhere(id: string, change: Partial<EventFields>): Promi
   await publishTo(theirs, "all");
 }
 
-/** The version of the draft that is on screen. */
-const versionOf = (copy: WorkingCopy) => copy.state().latest?.draft?.version ?? "";
+/** The draft and the event that are on screen. */
+function reviewedIn(copy: WorkingCopy): Reviewed {
+  const { reviewed } = copy;
+  if (reviewed === undefined) {
+    throw new Error("There is no draft to publish");
+  }
+  return reviewed;
+}
 
-const publishTo = (copy: WorkingCopy, scope: Scope) =>
-  copy.publish(versionOf(copy), { loseDates: false, scope });
+const publishTo = async (copy: WorkingCopy, scope: Scope) =>
+  copy.publish(reviewedIn(copy), { loseDates: false, scope });
 
 describe("a new event", () => {
   it("leaves nothing behind when nothing was entered", async () => {
@@ -494,18 +500,65 @@ describe("publishing", () => {
     expect((await stored(copy.id)).event?.fields.details).toBe("Bring a friend");
   });
 
-  it("is only ever for the version that was looked over", async () => {
+  it("is only ever for the draft that was looked over", async () => {
     const copy = await openPublished();
     copy.edit({ place: "Gym" });
     await copy.flush();
-    const lookedOver = versionOf(copy);
+    const lookedOver = reviewedIn(copy);
     const theirs = await someoneElse(copy.id);
     theirs.edit({ place: "Chapel" });
     await theirs.flush();
     await copy.refresh();
-    expect(await copy.publish(lookedOver, { loseDates: false, scope: "all" })).toBe(false);
+    await expect(
+      copy.publish(lookedOver, { loseDates: false, scope: "all" }),
+    ).rejects.toMatchObject({ failure: { code: "CALENDAR_DRAFT_CHANGED" } });
     expect(copy.state()).toMatchObject({ fields: { place: "Chapel" }, isDone: false });
     expect((await stored(copy.id)).event).toMatchObject({ fields: { place: "" }, revision: 2 });
+  });
+
+  it("is only ever for the event that was looked over", async () => {
+    const copy = await openPublished();
+    copy.edit({ place: "Gym" });
+    await copy.flush();
+    const lookedOver = reviewedIn(copy);
+    const dates = { cancelled: true, date: "2027-01-13", revision: 2, scope: "this" };
+    await ask("publish", "POST", `events/${copy.id}/cancel`, dates);
+    await copy.refresh();
+    expect(reviewedIn(copy)).toEqual({ ...lookedOver, revision: 3 });
+    await expect(copy.publish(lookedOver, { loseDates: true, scope: "all" })).rejects.toMatchObject(
+      { failure: { code: "CALENDAR_EVENT_CHANGED" } },
+    );
+    expect(copy.state().isDone).toBe(false);
+    expect(await stored(copy.id)).toMatchObject({
+      draft: { changes: { place: "Gym" } },
+      event: { fields: { place: "" }, revision: 3 },
+    });
+  });
+
+  it("knows it was done though the event has changed again since", async () => {
+    const copy = await openPublished();
+    copy.edit({ place: "Gym" });
+    await copy.flush();
+    const lookedOver = reviewedIn(copy);
+    breaks = "answer";
+    await expect(publishTo(copy, "all")).rejects.toThrow("Failed to fetch");
+    breaks = undefined;
+    const dates = { cancelled: true, date: "2027-01-13", revision: 3, scope: "this" };
+    await ask("publish", "POST", `events/${copy.id}/cancel`, dates);
+    await copy.refresh();
+    expect(await copy.publish(lookedOver, { loseDates: false, scope: "all" })).toBe(true);
+    expect((await stored(copy.id)).event).toMatchObject({ revision: 4 });
+  });
+
+  it("waits for what could not be stored", async () => {
+    const copy = newCopy();
+    copy.edit({ name: "Bake Sale" });
+    await copy.flush();
+    breaks = "request";
+    copy.edit({ place: "Gym" });
+    expect(await publishTo(copy, "all")).toBe(false);
+    breaks = undefined;
+    expect((await stored(copy.id)).event).toBeNull();
   });
 });
 
@@ -534,6 +587,22 @@ describe("throwing a draft away", () => {
       draft: { changes: { place: "Gym" } },
       event: { fields: { name: "Bake Sale", place: "" } },
     });
+  });
+
+  it("throws away only the one that someone was asked about", async () => {
+    const copy = await openPublished();
+    copy.edit({ place: "Gym" });
+    await copy.flush();
+    const { version } = reviewedIn(copy);
+    const theirs = await someoneElse(copy.id);
+    theirs.edit({ place: "Chapel" });
+    await theirs.flush();
+    await copy.refresh();
+    expect(await copy.discard(version)).toBeUndefined();
+    expect(copy.state().isDone).toBe(false);
+    expect(await drafts()).toMatchObject([{ fields: { place: "Chapel" } }]);
+    expect(await copy.discard(reviewedIn(copy).version)).toBe("changes");
+    expect(await drafts()).toEqual([]);
   });
 
   it("shows the newer one first, when someone else has changed it", async () => {

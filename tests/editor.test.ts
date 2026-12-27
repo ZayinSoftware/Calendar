@@ -141,6 +141,14 @@ async function choose(page: HTMLElement, label: string, option: string): Promise
 
 const dialog = (page: HTMLElement) => shows(page, "[role=dialog]");
 
+/** Comes back to the tab, which looks for what is new. */
+async function comeBack(page: HTMLElement): Promise<void> {
+  page.ownerDocument.dispatchEvent(new Event("visibilitychange"));
+  await settle();
+}
+
+const CHANGED = "Someone else has just changed this. Look it over first.";
+
 const weekly: EventFields = {
   date: "2026-12-30",
   details: "",
@@ -171,6 +179,13 @@ async function published(fields: Partial<EventFields> = {}): Promise<string> {
 
 const eventOn = async (id: string, date: string) =>
   (await ask<EventAnswer>("read", "GET", `events/${id}?date=${date}`)).body;
+/** Someone else cancels one date, or brings it back. The revision that makes. */
+async function cancel(id: string, date: string, cancelled = true): Promise<number> {
+  const { revision } = await eventOn(id, date);
+  const dates = { cancelled, date, revision, scope: "this" };
+  return (await ask<Changed>("publish", "POST", `events/${id}/cancel`, dates)).body.revision;
+}
+
 const draftsNow = async () => (await ask<DraftsAnswer>("write", "GET", "drafts")).body.drafts;
 /** Every date in the weeks of a month, with whether it is on. */
 const datesIn = async (from: string, to: string) =>
@@ -540,9 +555,29 @@ describe("changes to a published event", () => {
 
     await press(page, /^Publish$/);
     await press(await dialog(page), /^Publish$/);
-    await says(page, "Someone else has just changed this. Look it over, then publish it.");
+    await says(page, CHANGED);
+    // Said once, not twice in other words.
+    expect(page.textContent).not.toContain("The event has changed since");
     await press(page, /^Publish$/);
     await press(await dialog(page), /^Publish$/);
+    await says(page, "Published");
+    expect((await eventOn(id, "2026-12-30")).fields.place).toBe("Gym");
+  });
+
+  it("say when the event has changed while they were being saved", async () => {
+    const id = await published({ rule: null });
+    const { page } = await open(`events/${id}`);
+    await cancel(id, "2026-12-30");
+    await type(page, "Where", "Gym");
+    await press(page, /^Publish$/);
+    await says(page, CHANGED);
+    await shows(page, ".calendar-editor__state");
+    expect(page.querySelector(".calendar-editor__state")?.textContent).toContain("Cancelled");
+    expect(await eventOn(id, "2026-12-30")).toMatchObject({
+      fields: { place: "Fellowship Hall" },
+      revision: 3,
+    });
+    await press(page, /^Publish$/);
     await says(page, "Published");
     expect((await eventOn(id, "2026-12-30")).fields.place).toBe("Gym");
   });
@@ -580,6 +615,30 @@ describe("changes to a published event", () => {
     expect((await eventOn(id, "2026-12-30")).fields.place).toBe("Fellowship Hall");
   });
 
+  it("can be thrown away, but not what someone else has written meanwhile", async () => {
+    const id = await published();
+    const { page } = await open(`events/${id}/2026-12-30`);
+    await type(page, "Where", "Gym");
+    await says(page, "Saved");
+    await press(page, /^More$/);
+    await press(page, /^Discard changes$/);
+    const question = await dialog(page);
+    const [draft] = await draftsNow();
+    await ask("write", "PUT", `drafts/${id}`, {
+      changes: { place: "Chapel" },
+      date: "2026-12-30",
+      ready: false,
+      revision: 2,
+      version: draft?.version,
+    });
+    await comeBack(page);
+    await vi.waitFor(() => expect(field(page, "Where").value).toBe("Chapel"));
+
+    await press(question, /Discard changes/);
+    await says(page, "This event has just changed. Look at it again first.");
+    expect(await draftsNow()).toMatchObject([{ fields: { place: "Chapel" } }]);
+  });
+
   it("can be thrown away", async () => {
     const id = await published();
     const { page } = await open(`events/${id}/2026-12-30`);
@@ -600,6 +659,76 @@ describe("changes to a published event", () => {
     await vi.waitFor(async () =>
       expect(await draftsNow()).toMatchObject([{ fields: { details: "Bring a friend." } }]),
     );
+  });
+});
+
+describe("a question that was left open while someone else changed the event", () => {
+  const badges = (page: HTMLElement) => page.querySelector(".calendar-editor__state")?.textContent;
+
+  it.each([
+    { cancelled: true, what: "cancelled" },
+    { cancelled: false, what: "brought back" },
+  ])("publishes nothing once a date was $what", async ({ cancelled }) => {
+    const id = await published();
+    if (!cancelled) {
+      await cancel(id, "2027-01-06");
+    }
+    const { page } = await open(`events/${id}/2027-01-06`);
+    await type(page, "Where", "Gym");
+    await press(page, /^Publish$/);
+    const question = await dialog(page);
+    question.querySelector<HTMLElement>("input[value=all]")?.click();
+    const before = await cancel(id, "2027-01-06", cancelled);
+    await comeBack(page);
+    await vi.waitFor(() => expect(badges(page)?.includes("Cancelled")).toBe(cancelled));
+
+    await press(question, /^Publish$/);
+    await says(page, CHANGED);
+    expect(page.querySelector("[role=dialog]")).toBeNull();
+    expect(await eventOn(id, "2027-01-06")).toMatchObject({
+      cancelled,
+      fields: { place: "Fellowship Hall" },
+      revision: before,
+    });
+    expect(await draftsNow()).toMatchObject([{ fields: { place: "Gym" } }]);
+
+    await press(page, /^Publish$/);
+    await press(await dialog(page), /^Publish$/);
+    await says(page, "Published");
+    expect((await eventOn(id, "2027-01-06")).fields.place).toBe("Gym");
+  });
+
+  it("loses no date that it did not name", async () => {
+    const id = await published();
+    await cancel(id, "2027-01-06");
+    const { page } = await open(`events/${id}/2026-12-30`);
+    await choose(page, "Repeats", "Every month on the 30th");
+    const publishToAll = async () => {
+      await press(page, /^Publish$/);
+      const question = await dialog(page);
+      question.querySelector<HTMLElement>("input[value=all]")?.click();
+      await press(question, /^Publish$/);
+      await says(page, "Some dates will lose their changes");
+      return dialog(page);
+    };
+    const question = await publishToAll();
+    expect(question.textContent).toContain("Wed, Jan 6");
+    expect(question.textContent).not.toContain("Wed, Jan 13");
+    await cancel(id, "2027-01-13");
+    // Its own date too, which is what shows that the page has seen both.
+    const before = await cancel(id, "2026-12-30");
+    await comeBack(page);
+    await vi.waitFor(() => expect(badges(page)).toContain("Cancelled"));
+
+    await press(question, /^Publish anyway$/);
+    await says(page, CHANGED);
+    expect(page.querySelector("[role=dialog]")).toBeNull();
+    expect((await eventOn(id, "2027-01-13")).revision).toBe(before);
+    expect(await draftsNow()).toHaveLength(1);
+
+    const again = await publishToAll();
+    expect(again.textContent).toContain("Wed, Jan 6");
+    expect(again.textContent).toContain("Wed, Jan 13");
   });
 });
 

@@ -3,10 +3,11 @@ import type { Scope } from "../shared/api.js";
 import type { IsoDate } from "../shared/dates.js";
 import { currentOf, isGone, RequestError } from "./api.js";
 import { shortDate } from "./words.js";
-import { isDateGone, type WorkingCopy } from "./working-copy.js";
+import { isDateGone, type Reviewed, type WorkingCopy } from "./working-copy.js";
 
-/** What has to be answered before a draft can be published, and the version of it that is asked about. */
-type Question = { readonly version: string } & (
+/** What has to be answered before a draft can be published. The answer is only for what was on screen
+ * when it was asked. */
+type Question = { readonly reviewed: Reviewed } & (
   | { readonly kind: "scope"; readonly scopes: readonly Scope[] }
   | { readonly kind: "lost"; readonly scope: Scope; readonly dates: readonly IsoDate[] }
 );
@@ -25,9 +26,13 @@ export interface Publishing {
 }
 
 const FAILED = "That didn't work. Try again.";
-const CHANGED = "Someone else has just changed this. Look it over, then publish it.";
+export const CHANGED = "Someone else has just changed this. Look it over first.";
 
-/** Publishes exactly what is on screen: everything is saved first, and a newer version stops it. */
+const isSame = (a: Reviewed | undefined, b: Reviewed | undefined): boolean =>
+  a?.version === b?.version && a?.revision === b?.revision;
+
+/** Publishes exactly what is on screen: everything is saved first, and a change by someone else stops
+ * it. */
 export function usePublishing(
   copy: WorkingCopy,
   today: IsoDate,
@@ -35,27 +40,29 @@ export function usePublishing(
 ): Publishing {
   const [isBusy, setIsBusy] = useState(false);
   const [needsName, setNeedsName] = useState(false);
-  /** Holds only for the version of the draft it was about. */
-  const [problem, setProblem] = useState<{ readonly text: string; readonly version: unknown }>();
+  /** Holds only for what it was said about. */
+  const [problem, setProblem] = useState<{
+    readonly about: Reviewed | undefined;
+    readonly text: string;
+  }>();
   const [question, setQuestion] = useState<Question>();
 
-  const versionNow = () => copy.state().latest?.draft?.version;
-  const say = (text: string) => setProblem({ text, version: versionNow() });
+  const say = (text: string) => setProblem({ about: copy.reviewed, text });
 
   const stop = () => {
     setQuestion(undefined);
     setProblem(undefined);
   };
 
-  const publishVersion = async (version: string, scope: Scope, loseDates: boolean) => {
+  const publish = async (reviewed: Reviewed, scope: Scope, loseDates: boolean) => {
     setIsBusy(true);
     setProblem(undefined);
     try {
-      if (await copy.publish(version, { loseDates, scope })) {
+      if (await copy.publish(reviewed, { loseDates, scope })) {
         onPublished();
       } else {
+        // The page says already what is not stored, and why.
         setQuestion(undefined);
-        say(CHANGED);
       }
     } catch (error) {
       const failure = error instanceof RequestError ? error.failure : {};
@@ -69,7 +76,7 @@ export function usePublishing(
         setQuestion(undefined);
         await copy.refresh();
       } else if (failure.code === "CALENDAR_DATES_LOST") {
-        setQuestion({ dates: failure.dates ?? [], kind: "lost", scope, version });
+        setQuestion({ dates: failure.dates ?? [], kind: "lost", reviewed, scope });
       } else {
         // Said in the dialog that asked which dates, or on the page.
         setQuestion((asked) => (asked?.kind === "lost" ? undefined : asked));
@@ -86,26 +93,32 @@ export function usePublishing(
 
   const start = async () => {
     stop();
+    const before = copy.state().latest?.event?.revision;
     setIsBusy(true);
     const isSaved = await copy.flush();
     setIsBusy(false);
     const { latest } = copy.state();
+    const { reviewed } = copy;
     // The page asks for another date first when the event has lost this one.
-    if (!isSaved || latest?.draft == null || isDateGone(copy.state())) {
+    if (!isSaved || latest?.draft == null || reviewed === undefined || isDateGone(copy.state())) {
       return;
     }
     const { draft, event } = latest;
-    const { version } = draft;
+    if (event?.revision !== before) {
+      // The save brought along what someone else did to the event.
+      say(CHANGED);
+      return;
+    }
     if (event?.manyDates !== true) {
-      await publishVersion(version, "all", false);
+      await publish(reviewed, "all", false);
       return;
     }
     // A repeat belongs to more than one date.
     const scopes = ["this", "following", "all"] as const;
     setQuestion({
       kind: "scope",
+      reviewed,
       scopes: draft.changes.rule === undefined ? scopes : scopes.slice(1),
-      version,
     });
   };
 
@@ -113,10 +126,10 @@ export function usePublishing(
     askForName: () => setNeedsName(true),
     isBusy,
     needsName,
-    problem: problem?.version === versionNow() ? problem?.text : undefined,
+    problem: isSame(problem?.about, copy.reviewed) ? problem?.text : undefined,
     publish: async (scope, loseDates = false) => {
       if (question !== undefined) {
-        await publishVersion(question.version, scope, loseDates);
+        await publish(question.reviewed, scope, loseDates);
       }
     },
     question,
