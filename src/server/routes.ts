@@ -370,7 +370,10 @@ function changedDraft(event: StoredEvent, save: SaveDraft): StoredDraft | null {
   }
   const { fields, originalDate } = shown;
   const next = withChanges(fields, originalDate, save.changes);
-  requireRepeat(fields, originalDate, next);
+  if (date === originalDate) {
+    // One chosen for a date that is gone, the 13th of every month say, need not fit the date shown.
+    requireRepeat(fields, date, next);
+  }
   requireNameWhenReady(next, ready);
   // Only what is different, so a field left alone keeps following the published event.
   const changes = changesBetween(fields, originalDate, next);
