@@ -2,7 +2,7 @@ import { ConfirmationDialog } from "@ekklesia/ui";
 import { type ReactElement, useState } from "react";
 import type { Changed, EventAnswer, Scope } from "../shared/api.js";
 import type { IsoDate } from "../shared/dates.js";
-import { type CalendarApi, isGone, RequestError } from "./api.js";
+import { type CalendarApi, currentOf, isGone } from "./api.js";
 import type { EventAction } from "./calendar-context.js";
 import type { MenuItem } from "./Menu.js";
 import { ScopeDialog } from "./ScopeDialog.js";
@@ -43,11 +43,12 @@ export function perform(
   });
 }
 
+/** Said when an event is not what the person saw any more. */
+export const CHANGED = "This event has just changed. Look at it again first.";
+
 /** Why it was not done, in words. */
 export const problemWith = (error: unknown): string =>
-  isGone(error) || (error instanceof RequestError && error.failure.current !== undefined)
-    ? "Someone else has just changed this event. Look at it again first."
-    : "That didn't work. Try again.";
+  isGone(error) || currentOf(error) !== undefined ? CHANGED : "That didn't work. Try again.";
 
 /** Asks what has to be known before something is done to an event. */
 export function ActionDialog(props: {

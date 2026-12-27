@@ -19,8 +19,8 @@ export interface Calendar {
   readonly startEvent: (date?: IsoDate) => void;
   /** Asks which dates it is for when there is a choice, and does it. */
   readonly act: (action: EventAction, event: EventAnswer) => void;
-  /** Deletes an event that was never published. */
-  readonly deleteDraft: (id: string) => void;
+  /** Deletes an event that was never published, unless it is no longer the version that is shown. */
+  readonly deleteDraft: (id: string, version: string) => void;
 }
 
 export const CalendarContext = createContext<Calendar | undefined>(undefined);

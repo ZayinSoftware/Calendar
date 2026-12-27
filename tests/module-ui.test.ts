@@ -67,6 +67,7 @@ const draft: DraftSummary = {
   id: "draft",
   published: false,
   ready: true,
+  version: "1",
 };
 
 /** The page with those answers, for someone with these permissions. */

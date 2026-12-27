@@ -16,7 +16,14 @@ import type { IsoDate } from "../shared/dates.js";
 import { type Month, monthOf } from "../shared/month.js";
 import { createApi, newId } from "./api.js";
 import { type Calendar, CalendarContext, type EventAction } from "./calendar-context.js";
-import { ACTIONS, ActionDialog, type AskedAction, perform, problemWith } from "./EventActions.js";
+import {
+  ACTIONS,
+  ActionDialog,
+  type AskedAction,
+  CHANGED,
+  perform,
+  problemWith,
+} from "./EventActions.js";
 import { EventsPage } from "./EventsPage.js";
 import {
   createLocalNavigation,
@@ -218,12 +225,9 @@ function Pages({ context }: { readonly context: ModuleUiHostContext }): ReactEle
     api,
     can: { publish, write },
     changes,
-    deleteDraft: (id) =>
+    deleteDraft: (id, version) =>
       void attempt(async () => {
-        const { draft } = await api.draft(id, undefined);
-        if (draft !== null) {
-          await api.discardDraft(id, draft.version);
-        }
+        await api.discardDraft(id, version);
         onDraftDeleted(id);
       }),
     navigation,
@@ -240,9 +244,13 @@ function Pages({ context }: { readonly context: ModuleUiHostContext }): ReactEle
 
   const onDiscard = (copy: WorkingCopy) =>
     attempt(async () => {
-      const isNew = copy.state().latest?.event == null;
-      await copy.discard();
-      if (isNew) {
+      const discarded = await copy.discard();
+      if (discarded === undefined) {
+        onChanged();
+        setNotice({ isProblem: true, title: CHANGED });
+        return;
+      }
+      if (discarded === "event") {
         onDraftDeleted(copy.id);
       } else {
         onChanged();
@@ -254,6 +262,11 @@ function Pages({ context }: { readonly context: ModuleUiHostContext }): ReactEle
   const onPublished = (copy: WorkingCopy) => {
     onChanged();
     setNotice({ title: "Published" });
+    const now = screenAt(navigation.location().path);
+    if (now.kind !== "event" || now.id !== copy.id) {
+      // Someone who has gone somewhere else meanwhile stays there.
+      return;
+    }
     if (cameFrom === "month" && today !== undefined) {
       // To where it can be seen.
       const published = monthOf(copy.state().fields.date);

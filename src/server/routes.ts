@@ -256,7 +256,8 @@ async function readDrafts(_request: Request, context: Context): Promise<DraftsAn
       published === null
         ? (draft.changes as EventFields)
         : withChanges(published.fields, published.originalDate, draft.changes);
-    return [{ fields, id: event.id, published: published !== null, ready: draft.ready }];
+    const { ready, version } = draft;
+    return [{ fields, id: event.id, published: published !== null, ready, version }];
   });
   const key = ({ fields }: (typeof drafts)[number]) => `${fields.date} ${fields.time.start ?? ""}`;
   return { drafts: drafts.sort((a, b) => (key(a) < key(b) ? -1 : 1)) };
@@ -431,16 +432,20 @@ function restoreDraft(_request: Request, context: Context): Promise<DraftAnswer>
   });
 }
 
+const viewChanged = (event: StoredEvent, date: IsoDate): Changed => ({
+  event: viewEvent(event, date),
+  revision: event.revision,
+});
+
 /** Writes a new revision, and answers with the event as it now looks from `date`. */
 async function saveRevision(
   event: StoredEvent,
-  schedule: Schedule,
   date: IsoDate,
   transaction: Database,
 ): Promise<Changed> {
-  const revision = event.revision + 1;
-  await saveSchedule(transaction, event.id, revision, schedule);
-  return { event: viewEvent({ ...event, revision, schedule }, date), revision };
+  const next = { ...event, revision: event.revision + 1 };
+  await saveSchedule(transaction, next);
+  return viewChanged(next, date);
 }
 
 async function publishDraft(request: Request, context: Context): Promise<Changed> {
@@ -449,7 +454,13 @@ async function publishDraft(request: Request, context: Context): Promise<Changed
     if (event.state === "deleted") {
       throw new CalendarError("CALENDAR_NOT_FOUND");
     }
-    requireVersion(event, publish.version, publish.date ?? clockOf(context).today);
+    const { scope, version } = publish;
+    const seenFrom = publish.date ?? clockOf(context).today;
+    if (event.published?.version === version && event.published.scope === scope) {
+      // The page is asking again, because it never heard the first answer.
+      return viewChanged(event, seenFrom);
+    }
+    requireVersion(event, version, seenFrom);
     const changes = trimmed(event.draft?.changes ?? {});
     if (changes.name !== undefined) {
       requireName(changes.name);
@@ -459,7 +470,7 @@ async function publishDraft(request: Request, context: Context): Promise<Changed
         ? publishNew(changes as EventFields)
         : publishChanges(event, changes, publish);
     await deleteDraft(transaction, event.id);
-    return saveRevision(event, schedule, date, transaction);
+    return saveRevision({ ...event, published: { scope, version }, schedule }, date, transaction);
   });
 }
 
@@ -514,7 +525,7 @@ async function cancelEvent(request: Request, context: Context): Promise<Changed>
     }
     const all = hasManyDates(event.schedule) ? scope : "all";
     const schedule = setCancelled(event.schedule, date, all, cancelled);
-    return saveRevision(event, schedule, date, transaction);
+    return saveRevision({ ...event, schedule }, date, transaction);
   });
 }
 

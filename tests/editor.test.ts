@@ -29,6 +29,10 @@ let database: TestDatabase;
 let ask: Ask;
 /** Set to keep requests from getting through. */
 let isOffline: boolean;
+/** What a publish waits for on its way to the server. */
+let holdsPublish: Promise<void> | undefined;
+/** Set to keep the answer to a publish from getting back. */
+let losesAnswer: boolean;
 
 beforeAll(async () => {
   database = await openTestDatabase();
@@ -41,6 +45,8 @@ beforeEach(async () => {
   vi.useFakeTimers({ now: new Date("2026-12-26T18:00:00Z"), toFake: ["Date"] });
   setWidth(1100);
   isOffline = false;
+  holdsPublish = undefined;
+  losesAnswer = false;
   await database.sql("delete from calendar_events");
 });
 
@@ -63,6 +69,9 @@ async function open(path: string, level: Level = "publish") {
     navigation: host.navigation,
     permissions: PERMISSIONS[level],
     request: async (to, init) => {
+      if (to.endsWith("/publish")) {
+        await holdsPublish;
+      }
       if (isOffline) {
         throw new TypeError("Failed to fetch");
       }
@@ -72,6 +81,9 @@ async function open(path: string, level: Level = "publish") {
         to,
         init?.body == null ? undefined : JSON.parse(init.body as string),
       );
+      if (losesAnswer && to.endsWith("/publish")) {
+        throw new TypeError("Failed to fetch");
+      }
       return Response.json(body, { status });
     },
   });
@@ -267,6 +279,162 @@ describe("a new event", () => {
     undo.click();
     await vi.waitFor(() => button(page, /Carols/));
     expect(focused()?.tagName).toBe("H1");
+  });
+
+  it("is said to be gone when someone deleted it before it could be published", async () => {
+    const { draft, id } = await drafted({ name: "Bake Sale", rule: null });
+    const { page } = await open(`events/${id}`);
+    await ask("write", "DELETE", `drafts/${id}?version=${draft?.version}`);
+    await press(page, /^Publish$/);
+    await says(page, "Someone else has deleted this draft");
+  });
+});
+
+describe("a publish whose answer never arrives", () => {
+  const LOST = "That didn't work. Try again.";
+
+  it("is known for what it was when someone tries again", async () => {
+    const id = await published();
+    const { page } = await open(`events/${id}/2027-01-06`);
+    await type(page, "Where", "Gym");
+    const publishToAll = async () => {
+      await press(page, /^Publish$/);
+      const question = await dialog(page);
+      question.querySelector<HTMLElement>("input[value=all]")?.click();
+      await press(question, /^Publish$/);
+    };
+    losesAnswer = true;
+    await publishToAll();
+    await says(page, LOST);
+    losesAnswer = false;
+    await press(await dialog(page), /^Publish$/);
+    await says(page, "Published");
+    expect(await eventOn(id, "2027-01-13")).toMatchObject({
+      fields: { place: "Gym" },
+      revision: 3,
+    });
+  });
+
+  it("is no problem any more once the page has seen the event", async () => {
+    const { id } = await drafted({ name: "Bake Sale", rule: null });
+    const { page } = await open(`events/${id}`);
+    losesAnswer = true;
+    await press(page, /^Publish$/);
+    await says(page, LOST);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await saysNot(page, LOST);
+    expect(() => button(page, /^Publish$/)).toThrow();
+    expect(await draftsNow()).toEqual([]);
+  });
+});
+
+describe("while an event is being published", () => {
+  /** Presses Publish on an event with one date, and holds the request back. */
+  async function publishing() {
+    const { id } = await drafted({ name: "Bake Sale", rule: null });
+    const opened = await open(`events/${id}`);
+    let release = () => {};
+    holdsPublish = new Promise((resolve) => {
+      release = resolve;
+    });
+    await press(opened.page, /^Publish$/);
+    await says(opened.page, "Publishing…");
+    return { ...opened, id, release };
+  }
+
+  it("its form takes nothing that would be lost", async () => {
+    const { id, page, release } = await publishing();
+    expect(field(page, "Details").closest("[inert]")).not.toBeNull();
+    await type(page, "Details", "Typed too late");
+    expect(field(page, "Details").value).toBe("");
+    release();
+    await says(page, "Published");
+    expect((await eventOn(id, "2026-12-30")).fields).toMatchObject({
+      details: "",
+      name: "Bake Sale",
+    });
+    expect(await draftsNow()).toEqual([]);
+  });
+
+  it("its form comes back when it could not be", async () => {
+    const { page, release } = await publishing();
+    isOffline = true;
+    release();
+    await says(page, "That didn't work. Try again.");
+    isOffline = false;
+    expect(field(page, "Details").closest("[inert]")).toBeNull();
+    await type(page, "Details", "Bring a friend.");
+    await vi.waitFor(async () =>
+      expect(await draftsNow()).toMatchObject([{ fields: { details: "Bring a friend." } }]),
+    );
+  });
+
+  it("someone who goes elsewhere stays there", async () => {
+    const other = await drafted({ name: "Choir Practice" });
+    const { goTo, navigation, page, release } = await publishing();
+    goTo(`events/${other.id}`);
+    await vi.waitFor(() => expect(field(page, "Event name").value).toBe("Choir Practice"));
+    release();
+    await says(page, "Published");
+    expect(navigation.location().path).toBe(`events/${other.id}`);
+  });
+});
+
+describe("a draft on the month", () => {
+  /** Opens its card, and then someone else does something to it. */
+  async function cardOf(meanwhile: (opened: DraftAnswer) => Promise<unknown>) {
+    const opened = await drafted({ name: "Bake Sale", rule: null });
+    const { page } = await open("");
+    await press(page, /Bake Sale/);
+    await dialog(page);
+    await meanwhile(opened);
+    await press(page, /^More$/);
+    await press(page, /^Delete draft$/);
+    return { id: opened.id, page };
+  }
+
+  it("can be deleted from its card", async () => {
+    const { page } = await cardOf(async () => undefined);
+    await says(page, "Draft deleted");
+    expect(await draftsNow()).toEqual([]);
+  });
+
+  it("is not deleted when someone has written more in it since", async () => {
+    const { id, page } = await cardOf(({ draft, id }) =>
+      ask("write", "PUT", `drafts/${id}`, {
+        changes: { ...draft?.changes, name: "Cake Sale" },
+        date: null,
+        ready: false,
+        revision: null,
+        version: draft?.version,
+      }),
+    );
+    await says(page, "This event has just changed. Look at it again first.");
+    await vi.waitFor(() => button(page, /Cake Sale/));
+    expect(await draftsNow()).toMatchObject([{ fields: { name: "Cake Sale" }, id }]);
+  });
+
+  it("is not deleted when someone has published it and begun changes since", async () => {
+    const { id, page } = await cardOf(async ({ draft, id }) => {
+      await ask("publish", "POST", `events/${id}/publish`, {
+        date: null,
+        loseDates: false,
+        revision: null,
+        scope: "all",
+        version: draft?.version,
+      });
+      const { status } = await ask("write", "PUT", `drafts/${id}`, {
+        changes: { place: "Gym" },
+        date: "2026-12-30",
+        ready: false,
+        revision: 2,
+        version: null,
+      });
+      expect(status).toBe(200);
+    });
+    await says(page, "This event has just changed. Look at it again first.");
+    expect(page.textContent).not.toContain("Undo");
+    expect(await draftsNow()).toMatchObject([{ fields: { place: "Gym" }, id, published: true }]);
   });
 });
 
@@ -592,7 +760,7 @@ describe("cancelling", () => {
     await press(page, /^More$/);
     await press(page, /^Cancel event$/);
     await press(await dialog(page), /^Cancel event$/);
-    await says(page, "Someone else has just changed this event. Look at it again first.");
+    await says(page, "This event has just changed. Look at it again first.");
     expect(await datesIn("2026-12-13", "2026-12-31")).toHaveLength(3);
   });
 });

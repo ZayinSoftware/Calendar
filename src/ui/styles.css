@@ -658,10 +658,14 @@ a.calendar-row {
   text-decoration: none;
 }
 
-.calendar-editor {
+.calendar-editor,
+.calendar-editor__form {
   display: grid;
   gap: 1.1rem;
   grid-template-columns: minmax(0, 1fr);
+}
+
+.calendar-editor {
   max-inline-size: 62rem;
 }
 

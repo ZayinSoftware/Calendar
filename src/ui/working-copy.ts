@@ -30,6 +30,8 @@ export interface CopyState {
   readonly newer: DraftAnswer | null;
   /** Deleted by someone else, with nothing left to save to. */
   readonly gone: boolean;
+  /** Being published. The form takes nothing more until it is known whether it was. */
+  readonly isPublishing: boolean;
   /** Published or thrown away here, so there is nothing left to do with it. */
   readonly isDone: boolean;
 }
@@ -61,14 +63,6 @@ const dateOf = ({ draft, event }: DraftAnswer): IsoDate | null =>
 
 const isSame = (a: EventFields, b: EventFields): boolean =>
   Object.keys(changesBetween(a, a.date, b)).length === 0 && a.rule === b.rule;
-
-/** As the server publishes them. */
-const trimmed = (fields: EventFields): EventFields => ({
-  ...fields,
-  details: fields.details.trim(),
-  name: fields.name.trim(),
-  place: fields.place.trim(),
-});
 
 /** The date the repeat in the form is counted from, and its last one, or undefined when it has none. */
 export const repeatOf = (fields: EventFields, event: DraftAnswer["event"]) =>
@@ -130,6 +124,7 @@ export class WorkingCopy {
       fields: this.#fieldsOf(latest),
       gone: false,
       isDone: false,
+      isPublishing: false,
       latest,
       newer: null,
       ready: latest?.draft?.ready ?? false,
@@ -151,6 +146,9 @@ export class WorkingCopy {
   }
 
   edit(change: Partial<EventFields>): void {
+    if (this.#state.isPublishing) {
+      return;
+    }
     const fields = { ...this.#state.fields, ...change };
     if (change.rule !== undefined) {
       this.#chosen = this.#chosenAs(fields);
@@ -163,7 +161,10 @@ export class WorkingCopy {
    * chosen, so a date that is only half typed does not wear "the last day" down to "the 3rd" on the way.
    */
   moveTo(date: IsoDate): void {
-    const { fields, latest } = this.#state;
+    const { fields, isPublishing, latest } = this.#state;
+    if (isPublishing) {
+      return;
+    }
     const event = latest?.event ?? null;
     if (this.#chosen === undefined && event !== null) {
       const moved = date === event.fields.date ? {} : { date };
@@ -247,30 +248,61 @@ export class WorkingCopy {
     }
   }
 
-  /** Publishes the draft that was last saved. Nothing is left to save here afterwards. */
-  async publish(draft: PublishDraft): Promise<void> {
+  /**
+   * Publishes the version of the draft that someone looked over, and nothing else. Whether it did: not
+   * when there is another version by now. Nothing can be typed until the answer is here, because it
+   * would be neither published nor kept.
+   */
+  async publish(
+    version: string,
+    { loseDates, scope }: Pick<PublishDraft, "loseDates" | "scope">,
+  ): Promise<boolean> {
+    this.#set({ isPublishing: true });
     try {
-      await this.#api.publish(this.id, draft);
-    } catch (error) {
-      // Refused, because an earlier try got there and only its answer was lost.
-      const current = currentOf(error);
-      const isPublished =
-        current?.draft === null && isSame(trimmed(this.#state.fields), fieldsOf(current));
-      if (!isPublished) {
+      await this.flush();
+      const { draft, event } = this.#state.latest ?? {};
+      if (!this.isSettled || draft?.version !== version) {
+        return false;
+      }
+      await this.#api.publish(this.id, {
+        date: draft.fromDate,
+        loseDates,
+        revision: event?.revision ?? null,
+        scope,
+        version,
+      });
+      this.#finish();
+      return true;
+    } finally {
+      this.#set({ isPublishing: false });
+    }
+  }
+
+  /**
+   * Throws the draft away. What went: the whole event if it was never published, or the changes to it.
+   * Undefined when someone published it first, and there was nothing left to throw away.
+   */
+  async discard(): Promise<"changes" | "event" | undefined> {
+    const before = this.#state.latest?.event ?? null;
+    await this.flush();
+    const { draft = null, event = null } = this.#state.latest ?? {};
+    const isPublished = event !== null && event.revision !== before?.revision;
+    if (isPublished && (before === null || draft === null)) {
+      return undefined;
+    }
+    if (draft !== null) {
+      try {
+        await this.#api.discardDraft(this.id, draft.version);
+      } catch (error) {
+        const current = currentOf(error);
+        if (current !== undefined) {
+          this.adopt(current);
+        }
         throw error;
       }
     }
     this.#finish();
-  }
-
-  /** Throws the draft away. */
-  async discard(): Promise<void> {
-    await this.flush();
-    const { draft } = this.#state.latest ?? {};
-    if (draft != null) {
-      await this.#api.discardDraft(this.id, draft.version);
-    }
-    this.#finish();
+    return event === null ? "event" : "changes";
   }
 
   /** Nothing is left to do with it: it was published or thrown away. */
