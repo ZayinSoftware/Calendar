@@ -1,0 +1,3 @@
+# Who may start this module's release workflow: one GitHub login a line. The user who starts a run and
+# the user who triggers each attempt must both be listed. Changed only in a reviewed pull request.
+jpeet1218

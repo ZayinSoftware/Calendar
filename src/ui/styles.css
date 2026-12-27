@@ -872,14 +872,6 @@ a.calendar-row {
   outline-offset: var(--ekklesia-state-focus-visible-offset);
 }
 
-.calendar-details {
-  block-size: auto;
-  line-height: var(--ekklesia-typography-line-height-normal);
-  min-block-size: 6rem;
-  padding-block: 0.6rem;
-  resize: vertical;
-}
-
 /* An event for someone who may only read it. */
 
 .calendar-reading {
@@ -901,8 +893,8 @@ a.calendar-row {
 
   /*
    * Where the host has no room for its sidebar, Publish waits at the bottom of the window. It is fixed
-   * and not sticky, because the host's page region counts as what scrolls here though the window does
-   * (Ekklesia #371).
+   * and not sticky, to be as wide as the window: this page doesn't know how much room the host leaves
+   * beside it.
    */
   .calendar-editor__top {
     display: none;

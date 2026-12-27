@@ -1,10 +1,15 @@
 # Code owners. The `main` ruleset requires a code owner's approval, so the maintainer's approval is the
 # one that counts, whoever opens a pull request (the automation account opens agent pull requests).
 #
-# The last matching pattern wins. The line after `*` names the maintainer again for this file, so a
-# later, broader `*` rule cannot take it away. Release files join this list in the pull request that
-# adds them.
+# The last matching pattern wins. The lines after `*` name the maintainer again for this file and for
+# what decides a release, so a later, broader rule cannot take them away.
 
 * @jpeet1218
 
 /.github/CODEOWNERS @jpeet1218
+/.github/workflows/ @jpeet1218
+/.github/release-maintainers.txt @jpeet1218
+/.github/unfinished-releases.txt @jpeet1218
+/.github/release-authorizations/ @jpeet1218
+/ci/release-tool.env @jpeet1218
+/ci/fetch-platform.sh @jpeet1218

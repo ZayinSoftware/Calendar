@@ -6,6 +6,7 @@ import {
   Field,
   InlineNotice,
   Panel,
+  TextArea,
   TextInput,
 } from "@ekklesia/ui";
 import { Check, Globe, Lock } from "lucide-react";
@@ -293,12 +294,10 @@ export function Editor(props: {
           </div>
           <Field label="Details">
             {(control) => (
-              <textarea
+              <TextArea
                 {...control}
-                className="ek-control ek-focusable calendar-details"
                 maxLength={TEXT_LIMITS.details}
                 onChange={({ currentTarget }) => copy.edit({ details: currentTarget.value })}
-                rows={4}
                 value={fields.details}
               />
             )}

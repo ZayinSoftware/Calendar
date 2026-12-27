@@ -24,8 +24,7 @@ const pathOf = (...parts: readonly (string | undefined)[]): string =>
 
 export const eventPath = (id: string, date?: IsoDate): string => pathOf(id, date);
 
-/** A new event has its id and its address before anything is typed. The host moves the focus whenever
- * an address changes, and that must not happen to someone who is typing (Ekklesia #372). */
+/** A new event has its id and its address before anything is typed, and keeps both. */
 export const newEventPath = (id: string, date?: IsoDate): string => pathOf(NEW, id, date);
 
 /** An address that names nothing shows the page it is beneath. */
