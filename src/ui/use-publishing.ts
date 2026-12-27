@@ -87,7 +87,7 @@ export function usePublishing(
     setIsBusy(false);
     const { latest } = copy.state();
     // The page asks for another date first when the event has lost this one.
-    if (!isSaved || latest?.draft == null || isDateGone(latest)) {
+    if (!isSaved || latest?.draft == null || isDateGone(copy.state())) {
       return;
     }
     const { draft, event } = latest;

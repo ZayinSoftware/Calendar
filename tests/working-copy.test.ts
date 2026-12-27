@@ -306,7 +306,7 @@ describe("a date the event loses meanwhile", () => {
         fields: { date: "2027-01-06", place },
         latest: { draft: { changes: { place }, fromDate: "2027-01-13" } },
       });
-      expect(isDateGone(copy.state().latest as DraftAnswer)).toBe(true);
+      expect(isDateGone(copy.state())).toBe(true);
     }
 
     copy.takeShownDate();
@@ -315,7 +315,26 @@ describe("a date the event loses meanwhile", () => {
       changes: { place: "Gymnasium" },
       fromDate: "2027-01-06",
     });
-    expect(isDateGone(copy.state().latest as DraftAnswer)).toBe(false);
+    expect(isDateGone(copy.state())).toBe(false);
+  });
+
+  it("keeps a change that the date shown instead has already", async () => {
+    const copy = await openPublished("2027-01-13");
+    await publishElsewhere(copy.id, { ...ENDS_ON_THE_6TH, place: "Gym" });
+    copy.edit({ place: "Gym" });
+    await copy.flush();
+    copy.edit({ details: "Bring a friend." });
+    expect(await copy.flush()).toBe(true);
+    expect((await stored(copy.id)).draft).toMatchObject({
+      changes: { details: "Bring a friend.", place: "Gym" },
+      fromDate: "2027-01-13",
+    });
+
+    // For the date on screen, only what is different is a change.
+    copy.takeShownDate();
+    expect(isDateGone(copy.state())).toBe(false);
+    expect(await copy.flush()).toBe(true);
+    expect((await stored(copy.id)).draft?.changes).toEqual({ details: "Bring a friend." });
   });
 
   it("takes a repeat that was chosen for it along to the next", async () => {
@@ -374,6 +393,8 @@ describe("a published event that changes under someone's work", () => {
     mine.edit({ details: "Bring a friend." });
     expect(await mine.flush()).toBe(false);
     mine.resolve("mine");
+    // Nothing to ask in the meantime: this date is still there.
+    expect(isDateGone(mine.state())).toBe(false);
     expect(await mine.flush()).toBe(true);
     expect(await stored(mine.id)).toMatchObject({
       draft: { changes: { details: "Bring a friend." }, fromDate: "2027-01-13" },
