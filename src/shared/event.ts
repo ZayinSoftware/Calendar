@@ -18,6 +18,10 @@ import {
 
 export type Visibility = "public" | "internal";
 
+/** The most characters each text may have, and the most days an all-day event. */
+export const TEXT_LIMITS = { details: 5000, name: 200, place: 200, search: 100 } as const;
+export const MAX_ALL_DAYS = 366;
+
 /** All day, start, and length change together, as one field. */
 export interface EventTime {
   readonly allDay: boolean;
@@ -336,6 +340,38 @@ export function withChanges(
   };
 }
 
+/** What is different between one set of fields and the next, leaving out a rule that only moved with its
+ * date. `withChanges` with these gives `next` again. */
+export function changesBetween(
+  fields: EventFields,
+  originalDate: IsoDate,
+  next: EventFields,
+): EventChanges {
+  const moved: EventChanges = next.date === fields.date ? {} : { date: next.date };
+  return {
+    ...moved,
+    ...(next.details === fields.details ? {} : { details: next.details }),
+    ...(next.name === fields.name ? {} : { name: next.name }),
+    ...(next.place === fields.place ? {} : { place: next.place }),
+    ...(next.rule === withChanges(fields, originalDate, moved).rule ? {} : { rule: next.rule }),
+    ...(sameTime(next.time, fields.time) ? {} : { time: next.time }),
+    ...(next.visibility === fields.visibility ? {} : { visibility: next.visibility }),
+  };
+}
+
+/** The last date a set of fields has: null when it never ends, and undefined when its rule is no rule,
+ * or has no such first date. */
+export function lastDateIn({
+  date,
+  rule,
+}: Pick<EventFields, "date" | "rule">): IsoDate | null | undefined {
+  if (rule === null) {
+    return date;
+  }
+  const parsed = parseRule(rule);
+  return parsed === undefined ? undefined : lastDateOf(parsed, date);
+}
+
 const withoutEnd = (rule: string): string => rule.replace(/;(?:UNTIL|COUNT)=\d+$/u, "");
 
 /**
@@ -350,19 +386,13 @@ export function repeatFrom(
   originalDate: IsoDate,
   next: EventFields,
 ): { readonly from: IsoDate; readonly last: IsoDate | null } | undefined {
-  if (next.rule === null) {
-    return { from: next.date, last: next.date };
-  }
-  const rule = parseRule(next.rule);
-  if (rule === undefined) {
-    return undefined;
-  }
-  const stays = next.date === shown.date;
-  const samePattern = shown.rule !== null && withoutEnd(shown.rule) === withoutEnd(next.rule);
+  const stays = next.rule !== null && next.date === shown.date;
+  const samePattern =
+    stays && shown.rule !== null && withoutEnd(shown.rule) === withoutEnd(next.rule);
   // A new pattern was picked for the date on screen, so it starts there when it can.
-  const dates = stays ? [next.date, originalDate] : [next.date];
-  for (const from of stays && samePattern ? [originalDate] : dates) {
-    const last = lastDateOf(rule, from);
+  const dates = samePattern ? [originalDate] : stays ? [next.date, originalDate] : [next.date];
+  for (const from of dates) {
+    const last = lastDateIn({ date: from, rule: next.rule });
     if (last !== undefined) {
       return { from, last };
     }

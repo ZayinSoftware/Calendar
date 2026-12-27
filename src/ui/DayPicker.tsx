@@ -3,10 +3,10 @@ import { type KeyboardEvent, type ReactElement, useEffect, useRef, useState } fr
 import { addDays, type IsoDate } from "../shared/dates.js";
 import { lastDayOf } from "../shared/event.js";
 import { isMonth, type Month, monthOf, weeksOf } from "../shared/month.js";
-import type { CalendarApi } from "./api.js";
 import { EventDialog } from "./EventCard.js";
 import { MarkedName } from "./marks.js";
 import { eventsOn, type ShownEvent } from "./month-layout.js";
+import { NewEventButton } from "./parts.js";
 import { dayAndMonth, dayTitle, endTime, fullDate, startTime, WEEKDAYS } from "./words.js";
 
 const KEYS: Readonly<Record<string, number>> = {
@@ -37,7 +37,6 @@ function dayRow(event: ShownEvent, date: IsoDate, today: IsoDate) {
 
 /** The month on a phone: a dot for each event, and the chosen day's events below. */
 export function DayPicker(props: {
-  readonly api: CalendarApi;
   readonly events: readonly ShownEvent[];
   readonly labelledBy: string;
   readonly loading: boolean;
@@ -166,13 +165,9 @@ export function DayPicker(props: {
           </ul>
         )}
       </section>
+      <NewEventButton date={selected} isFloating />
       {open === undefined ? undefined : (
-        <EventDialog
-          api={props.api}
-          event={open}
-          onClose={() => setOpen(undefined)}
-          today={today}
-        />
+        <EventDialog event={open} onClose={() => setOpen(undefined)} today={today} />
       )}
     </>
   );

@@ -64,10 +64,12 @@ describe("migrations", () => {
     expect(journal.entries.map((entry) => entry.tag)).toEqual([
       "0000_initial",
       "0001_published_events_stay",
+      "0002_published_draft",
     ]);
     expect(policy.entries).toMatchObject([
       { destructive: { mode: "none" }, tag: "0000_initial" },
       { destructive: { mode: "none" }, tag: "0001_published_events_stay" },
+      { destructive: { mode: "none" }, tag: "0002_published_draft" },
     ]);
   });
 
@@ -78,6 +80,7 @@ describe("migrations", () => {
       "0001_published_events_stay",
       "1928a53e1b089972b0063a06a3f9ae1a2b09a6bde9ff2c31a918a3e94c4c085b",
     ],
+    ["0002_published_draft", "f6562a3032f0340e4fb2649f5ff272114b88870dbdb7976a507761b595663686"],
   ])("never changes %s once it is written", async (tag, checksum) => {
     const sql = await read(`drizzle/${tag}.sql`);
     expect(createHash("sha256").update(sql).digest("hex")).toBe(checksum);

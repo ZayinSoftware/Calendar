@@ -3,6 +3,7 @@ import type { EventChanges, EventFields, Occurrence } from "./event.js";
 
 /** What Calendar's pages and its server say to each other. */
 
+/** `GET church` */
 export interface Church {
   readonly today: IsoDate;
   /** False when the church's time zone setting names no zone. */
@@ -74,11 +75,14 @@ export interface DraftSummary {
   /** Whether these are changes to a published event. */
   readonly published: boolean;
   readonly ready: boolean;
+  /** The one these fields are from, so that nobody deletes a draft they have not seen. */
+  readonly version: string;
   readonly fields: EventFields;
 }
 
-/** `POST drafts` */
+/** `POST drafts`. The page chooses the id, a random UUID, so asking twice never makes two events. */
 export interface NewDraft {
+  readonly id: string;
   readonly fields: EventFields;
 }
 
@@ -104,7 +108,8 @@ export interface CancelDates {
 }
 
 /** `POST events/:id/publish`. A new event needs only its draft's version. For changes, `date` is the
- * draft's own `fromDate`. */
+ * draft's own `fromDate`. Asking again for the same version and scope, after an answer that got lost,
+ * succeeds without publishing anything twice. */
 export interface PublishDraft {
   readonly version: string;
   readonly revision: number | null;

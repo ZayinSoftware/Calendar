@@ -3,14 +3,13 @@ import { Lock } from "lucide-react";
 import { type ReactElement, useRef, useState } from "react";
 import type { IsoDate } from "../shared/dates.js";
 import { type Month, weeksOf } from "../shared/month.js";
-import type { CalendarApi } from "./api.js";
+import { useCalendar } from "./calendar-context.js";
 import { EventPopover } from "./EventCard.js";
 import { nameOf } from "./marks.js";
 import { type Placed, placeWeek, type ShownEvent } from "./month-layout.js";
 import { dayNumber, fullDate, tinyTime, WEEKDAYS } from "./words.js";
 
 interface GridProps {
-  readonly api: CalendarApi;
   readonly events: readonly ShownEvent[];
   readonly labelledBy: string;
   readonly loading: boolean;
@@ -29,20 +28,24 @@ const said: Readonly<Record<string, string>> = {
 };
 
 function Chip(
-  props: Pick<GridProps, "api" | "today"> & {
+  props: Pick<GridProps, "today"> & {
     readonly isOpen: boolean;
     readonly onToggle: (open: boolean) => void;
     readonly placed: Placed;
   },
 ): ReactElement {
-  const { api, isOpen, onToggle, today } = props;
+  const { isOpen, onToggle, today } = props;
   const { continues, days, event, isContinued, line } = props.placed;
   const chip = useRef<HTMLButtonElement>(null);
   const look = lookOf(event);
   const time = isContinued ? undefined : tinyTime(event.time);
   return (
     <li
-      className={classNames("calendar-day__event", days > 1 && `calendar-day__event--${days}`)}
+      className={classNames(
+        "calendar-day__event",
+        days > 1 && `calendar-day__event--${days}`,
+        isOpen && "calendar-day__event--open",
+      )}
       style={{ gridRow: line + 1 }}
     >
       <button
@@ -69,13 +72,7 @@ function Chip(
         </span>
       </button>
       {isOpen ? (
-        <EventPopover
-          anchor={chip}
-          api={api}
-          event={event}
-          onClose={() => onToggle(false)}
-          today={today}
-        />
+        <EventPopover anchor={chip} event={event} onClose={() => onToggle(false)} today={today} />
       ) : undefined}
     </li>
   );
@@ -83,7 +80,8 @@ function Chip(
 
 /** The month where there is room for it: every event on its day, with the whole weeks around it. */
 export function MonthGrid(props: GridProps): ReactElement {
-  const { api, events, month, today } = props;
+  const { events, month, today } = props;
+  const { can, startEvent } = useCalendar();
   const [open, setOpen] = useState<string>();
   return (
     <div className="calendar-frame">
@@ -116,29 +114,41 @@ export function MonthGrid(props: GridProps): ReactElement {
                     )}
                     key={date}
                   >
-                    <time className="calendar-day__number" dateTime={date}>
-                      <span aria-hidden="true">{dayNumber(date, month)}</span>
-                      <span className="ek-visually-hidden">{fullDate(date)}</span>
-                    </time>
-                    <ol className="calendar-day__events">
-                      {placed
-                        .filter((one) => one.date === date)
-                        .map((one) => {
-                          const key = `${one.event.eventId}/${one.event.originalDate}/${week[0]}`;
-                          return (
-                            <Chip
-                              api={api}
-                              isOpen={open === key}
-                              key={key}
-                              onToggle={(opens) =>
-                                setOpen((now) => (opens ? key : now === key ? undefined : now))
-                              }
-                              placed={one}
-                              today={today}
-                            />
-                          );
-                        })}
-                    </ol>
+                    <div className="calendar-day__room">
+                      {can.write ? (
+                        // For a pointer only. The keyboard and a screen reader have New event, without
+                        // passing another button on each of the days.
+                        <button
+                          aria-hidden="true"
+                          className="calendar-day__empty"
+                          onClick={() => startEvent(date)}
+                          tabIndex={-1}
+                          type="button"
+                        />
+                      ) : undefined}
+                      <time className="calendar-day__number" dateTime={date}>
+                        <span aria-hidden="true">{dayNumber(date, month)}</span>
+                        <span className="ek-visually-hidden">{fullDate(date)}</span>
+                      </time>
+                      <ol className="calendar-day__events">
+                        {placed
+                          .filter((one) => one.date === date)
+                          .map((one) => {
+                            const key = `${one.event.eventId}/${one.event.originalDate}/${week[0]}`;
+                            return (
+                              <Chip
+                                isOpen={open === key}
+                                key={key}
+                                onToggle={(opens) =>
+                                  setOpen((now) => (opens ? key : now === key ? undefined : now))
+                                }
+                                placed={one}
+                                today={today}
+                              />
+                            );
+                          })}
+                      </ol>
+                    </div>
                   </td>
                 ))}
               </tr>

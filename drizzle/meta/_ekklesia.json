@@ -13,6 +13,12 @@
       "destructive": {
         "mode": "none"
       }
+    },
+    {
+      "tag": "0002_published_draft",
+      "destructive": {
+        "mode": "none"
+      }
     }
   ]
 }

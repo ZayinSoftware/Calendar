@@ -139,7 +139,8 @@ function ordinal(day: number): string {
   return `${day}${ending ?? "th"}`;
 }
 
-function dayOfMonth(on: DayOfMonth): string {
+/** `the 22nd`, `the first Friday`, `the last day` */
+export function dayOfMonthInWords(on: DayOfMonth): string {
   if ("day" in on) {
     return on.day === -1 ? "the last day" : `the ${ordinal(on.day)}`;
   }
@@ -172,11 +173,11 @@ function repeats(rule: Rule): string {
       : `${every(rule.interval, "week")} on ${inWords(rule.weekdays.map((day) => WEEKDAYS[day] ?? ""))}`;
   }
   if (rule.frequency === "MONTHLY") {
-    return `${every(rule.interval, "month")} on ${dayOfMonth(rule.on)}`;
+    return `${every(rule.interval, "month")} on ${dayOfMonthInWords(rule.on)}`;
   }
   return "day" in rule.on && rule.on.day !== -1
     ? `${every(rule.interval, "year")} on ${monthName(rule.month)} ${rule.on.day}`
-    : `${every(rule.interval, "year")} on ${dayOfMonth(rule.on)} of ${monthName(rule.month)}`;
+    : `${every(rule.interval, "year")} on ${dayOfMonthInWords(rule.on)} of ${monthName(rule.month)}`;
 }
 
 /** `Every week on Wednesday, until Mar 3`. Empty for an event that does not repeat. */

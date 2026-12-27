@@ -1,7 +1,14 @@
 import type { CancelDates, NewDraft, PublishDraft, SaveDraft, Scope } from "../shared/api.js";
 import { type IsoDate, isDate } from "../shared/dates.js";
-import type { EventChanges, EventFields, EventTime } from "../shared/event.js";
-import { lastDateOf, parseRule } from "../shared/rule.js";
+import {
+  type EventChanges,
+  type EventFields,
+  type EventTime,
+  lastDateIn,
+  MAX_ALL_DAYS,
+  TEXT_LIMITS,
+} from "../shared/event.js";
+import { parseRule } from "../shared/rule.js";
 import { CalendarError } from "./errors.js";
 
 /**
@@ -9,8 +16,6 @@ import { CalendarError } from "./errors.js";
  * field nobody knows is refused rather than ignored.
  */
 
-export const TEXT_LIMITS = { details: 5000, name: 200, place: 200, search: 100 } as const;
-const MAX_DAYS = 366;
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/u;
 const CLOCK_TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/u;
 const FIELDS = ["date", "details", "name", "place", "rule", "time", "visibility"] as const;
@@ -91,7 +96,7 @@ function readTime(value: unknown, field: string): EventTime {
   })(value, field);
   const { allDay, minutes, start } = time;
   const fits = allDay
-    ? start === null && minutes > 0 && minutes % 1440 === 0 && minutes <= MAX_DAYS * 1440
+    ? start === null && minutes > 0 && minutes % 1440 === 0 && minutes <= MAX_ALL_DAYS * 1440
     : start !== null && minutes >= 0 && minutes < 1440;
   if (!fits) {
     throw invalid(field);
@@ -125,9 +130,8 @@ function readChanges(value: unknown, field: string): EventChanges {
 }
 
 /** The last date of a repeat that starts on the event's own date, or a refusal when it cannot. */
-export function lastDateFor({ date, rule }: Pick<EventFields, "date" | "rule">): IsoDate | null {
-  const parsed = rule === null ? undefined : parseRule(rule);
-  const last = rule === null ? date : parsed === undefined ? undefined : lastDateOf(parsed, date);
+export function lastDateFor(fields: Pick<EventFields, "date" | "rule">): IsoDate | null {
+  const last = lastDateIn(fields);
   if (last === undefined) {
     throw invalid("rule");
   }
@@ -145,7 +149,7 @@ async function readBody<T>(request: Request, read: Reader<T>): Promise<T> {
 }
 
 export const readNewDraft = (request: Request) =>
-  readBody(request, objectOf<NewDraft>({ fields: readFields }));
+  readBody(request, objectOf<NewDraft>({ fields: readFields, id: readId }));
 
 export const readSaveDraft = (request: Request) =>
   readBody(

@@ -1,63 +1,25 @@
 // @vitest-environment happy-dom
 import { readFile } from "node:fs/promises";
-import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { moduleManifestNavigation, parseModuleManifest } from "@ekklesia/module-sdk";
-import { buildModuleUi } from "@ekklesia/module-ui-build";
-import {
-  type ModuleUiDefinition,
-  type ModuleUiHostContext,
-  type ModuleUiNavigation,
-  type ModuleUiUnmount,
-  NO_MODULE_UI_CONTRIBUTIONS,
-  parseModuleUiExport,
-} from "@ekklesia/module-ui-sdk";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DraftSummary, EventAnswer, ShownOccurrence } from "../src/shared/api.js";
 import type { EventFields } from "../src/shared/event.js";
+import { moduleFile } from "./support/files.js";
+import {
+  artifactPath,
+  button,
+  closeCalendar,
+  definition,
+  hostNavigation,
+  leaveCalendar,
+  type MountOptions,
+  manifest,
+  mountCalendar,
+  press,
+  settle,
+  setWidth,
+} from "./support/mounted.js";
 
-/**
- * Calendar's browser artifact, built from source here and mounted as a host mounts it. It is never
- * read from a checked-in or leftover file, so this test cannot pass against stale output.
- */
-
-// `happy-dom` replaces the global `URL`, which `node:fs` refuses, so this file works in plain paths.
-const moduleDirectory = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-
-let artifactPath: string;
-let definition: ModuleUiDefinition;
-let unmount: ModuleUiUnmount | undefined;
-
-const manifest = parseModuleManifest(
-  JSON.parse(await readFile(path.join(moduleDirectory, "ekklesia.module.json"), "utf8")) as unknown,
-);
-
-/** The host's side of navigation: the module asks, and the host moves. */
-function hostNavigation(initial: string) {
-  const listeners = new Set<() => void>();
-  const at = (to: string) => ({
-    page: moduleManifestNavigation(manifest)?.pages.find((page) => to === page.path)?.id,
-    path: to,
-  });
-  let location = at(initial);
-  const goTo = (to: string): void => {
-    location = at(to);
-    for (const listener of [...listeners]) {
-      listener();
-    }
-  };
-  const navigation: ModuleUiNavigation = {
-    link: (to) => ({ href: `/calendar/${to}`, onClick: () => goTo(to) }),
-    location: () => location,
-    navigate: goTo,
-    settings: undefined,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-  };
-  return { goTo, navigation };
-}
+/** Calendar's pages in a host, with answers written out here: what each page shows and asks for. */
 
 const READ = ["calendar.events.read"];
 const WRITE = [...READ, "calendar.events.write"];
@@ -105,60 +67,22 @@ const draft: DraftSummary = {
   id: "draft",
   published: false,
   ready: true,
+  version: "1",
 };
 
-/** happy-dom lays nothing out, so a test says how wide the page is. */
-function setWidth(pixels: number): void {
-  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(pixels);
-}
-
-async function mount(options: {
-  readonly navigation?: ModuleUiNavigation;
-  readonly permissions: readonly string[];
-}): Promise<HTMLElement> {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const context: ModuleUiHostContext = {
-    api: {
-      request: async (to) => {
-        asked.push(to);
-        const found = answers[to];
-        const answer: unknown = typeof found === "function" ? await found() : found;
-        return Response.json(answer ?? { code: "CALENDAR_NOT_FOUND" }, {
-          status: answer === undefined ? 404 : 200,
-        });
-      },
+/** The page with those answers, for someone with these permissions. */
+const mount = (options: Omit<MountOptions, "request">) =>
+  mountCalendar({
+    ...options,
+    request: async (to) => {
+      asked.push(to);
+      const found = answers[to];
+      const answer: unknown = typeof found === "function" ? await found() : found;
+      return Response.json(answer ?? { code: "CALENDAR_NOT_FOUND" }, {
+        status: answer === undefined ? 404 : 200,
+      });
     },
-    contributions: NO_MODULE_UI_CONTRIBUTIONS,
-    display: undefined,
-    moduleId: manifest.id,
-    ...(options.navigation === undefined ? {} : { navigation: options.navigation }),
-    permissions: { has: (permission) => options.permissions.includes(permission) },
-    principal: { kind: "anonymous" },
-    realtime: { subscribe: () => ({ close: () => undefined }) },
-  };
-  const result = await definition.mount(container, context);
-  unmount = typeof result === "function" ? result : undefined;
-  await settle();
-  return container;
-}
-
-/** Lets React commit and settled promises run. */
-async function settle(): Promise<void> {
-  for (let index = 0; index < 5; index += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  }
-}
-
-beforeAll(async () => {
-  const { artifacts } = await buildModuleUi({ moduleDirectory });
-  expect(artifacts.map((artifact) => artifact.kind)).toEqual(["ui"]);
-  artifactPath = artifacts[0]?.outputFile ?? "";
-  definition = parseModuleUiExport(
-    (await import(pathToFileURL(artifactPath).href)) as unknown,
-    manifest,
-  );
-});
+  });
 
 beforeEach(() => {
   setWidth(1100);
@@ -172,28 +96,7 @@ beforeEach(() => {
   };
 });
 
-afterEach(async () => {
-  await unmount?.();
-  unmount = undefined;
-  document.body.replaceChildren();
-  sessionStorage.clear();
-  vi.restoreAllMocks();
-});
-
-const button = (container: HTMLElement, name: RegExp): HTMLButtonElement => {
-  const found = [...container.querySelectorAll("button")].find((one) =>
-    name.test(one.getAttribute("aria-label") ?? one.textContent ?? ""),
-  );
-  if (found === undefined) {
-    throw new Error(`No button ${name}`);
-  }
-  return found;
-};
-
-const press = async (container: HTMLElement, name: RegExp): Promise<void> => {
-  button(container, name).click();
-  await settle();
-};
+afterEach(closeCalendar);
 
 /** No answer at all: the network is down. */
 const offline = () => Promise.reject(new TypeError("Failed to fetch"));
@@ -223,7 +126,7 @@ describe("the built artifact", () => {
   it("is where the manifest says, with everything it needs inside", async () => {
     const artifact = await readFile(artifactPath, "utf8");
 
-    expect(artifactPath).toBe(path.join(moduleDirectory, manifest.entrypoints.ui ?? ""));
+    expect(artifactPath).toBe(moduleFile(manifest.entrypoints.ui ?? ""));
     // A top-level import by name would need a host that serves that package.
     expect(artifact).not.toMatch(/^import\s.*from\s*["'][^.]/mu);
     expect(artifact).not.toContain("process.env.NODE_ENV");
@@ -256,8 +159,7 @@ describe("Calendar in the Dashboard", () => {
     const container = await mount({ permissions: READ });
     expect(container.querySelector("h1")?.textContent).toBe("December 2026");
 
-    await unmount?.();
-    unmount = undefined;
+    await leaveCalendar();
     expect(container.textContent).toBe("");
   });
 
@@ -269,9 +171,9 @@ describe("Calendar in the Dashboard", () => {
 
   it("asks for drafts only for someone who may write", async () => {
     const reader = await mount({ permissions: READ });
-    expect(asked).toEqual(["occurrences"]);
+    expect(asked).not.toContain("drafts");
     expect(reader.textContent).not.toContain("New Year’s Prayer");
-    await unmount?.();
+    await leaveCalendar();
 
     const writer = await mount({ permissions: WRITE });
     expect(button(writer, /New Year’s Prayer, draft/).className).toContain("calendar-chip--draft");
@@ -327,7 +229,7 @@ describe("the month", () => {
     answers["occurrences?from=2026-12-27&to=2027-02-06"] = { church, occurrences: [] };
     const first = await mount({ permissions: READ });
     await press(first, /Next month/);
-    await unmount?.();
+    await leaveCalendar();
 
     const second = await mount({ permissions: READ });
     expect(second.querySelector("h1")?.textContent).toBe("January 2027");
@@ -440,7 +342,7 @@ describe("the Events page", () => {
     };
     const container = await openEvents(WRITE);
     const sections = () =>
-      [...container.querySelectorAll("section")].map((section) => [
+      [...container.querySelectorAll(".calendar-section")].map((section) => [
         section.querySelector("h2")?.textContent,
         ...[...section.querySelectorAll("strong")].map((name) => name.textContent),
       ]);
@@ -499,7 +401,7 @@ describe("the Events page", () => {
     answers["events?list=upcoming&search=picnic"] = NOTHING;
     const container = await openEvents(READ);
     await press(container, /Show more/);
-    expect(button(container, /Show more/).disabled).toBe(true);
+    expect((button(container, /Show more/) as HTMLButtonElement).disabled).toBe(true);
 
     type(container, "picnic");
     await vi.waitFor(() => expect(past(container)).toEqual(["Picnic"]));

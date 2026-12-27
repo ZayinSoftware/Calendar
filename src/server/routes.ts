@@ -15,6 +15,7 @@ import type {
 } from "../shared/api.js";
 import { addDays, type IsoDate } from "../shared/dates.js";
 import {
+  changesBetween,
   compareOccurrences,
   daysBetween,
   type EventChanges,
@@ -29,7 +30,6 @@ import {
   occurrencesBetween,
   repeatFrom,
   type Schedule,
-  sameTime,
   scheduleOf,
   withChanges,
 } from "../shared/event.js";
@@ -146,24 +146,6 @@ function viewDraft(event: StoredEvent, date: IsoDate): DraftAnswer {
   return { draft, event: state === "published" ? viewEvent(event, from) : null, id };
 }
 
-/** Leaves out changes that change nothing, so a draft holds only what is different. */
-function realChanges(event: EventAnswer, changes: EventChanges): EventChanges {
-  const { fields, originalDate } = event;
-  const { date, details, name, place, rule, time, visibility } = changes;
-  const moved: EventChanges = date === undefined || date === fields.date ? {} : { date };
-  return {
-    ...moved,
-    ...(details === undefined || details === fields.details ? {} : { details }),
-    ...(name === undefined || name === fields.name ? {} : { name }),
-    ...(place === undefined || place === fields.place ? {} : { place }),
-    ...(rule === undefined || rule === withChanges(fields, originalDate, moved).rule
-      ? {}
-      : { rule }),
-    ...(time === undefined || sameTime(time, fields.time) ? {} : { time }),
-    ...(visibility === undefined || visibility === fields.visibility ? {} : { visibility }),
-  };
-}
-
 /** Text as it is published, without the spaces left around it. */
 function trimmed(changes: EventChanges): EventChanges {
   return Object.fromEntries(
@@ -172,6 +154,10 @@ function trimmed(changes: EventChanges): EventChanges {
       typeof value === "string" ? value.trim() : value,
     ]),
   );
+}
+
+async function readChurch(_request: Request, context: Context): Promise<Church> {
+  return churchOf(clockOf(context));
 }
 
 async function readOccurrences(request: Request, context: Context): Promise<OccurrencesAnswer> {
@@ -270,7 +256,8 @@ async function readDrafts(_request: Request, context: Context): Promise<DraftsAn
       published === null
         ? (draft.changes as EventFields)
         : withChanges(published.fields, published.originalDate, draft.changes);
-    return [{ fields, id: event.id, published: published !== null, ready: draft.ready }];
+    const { ready, version } = draft;
+    return [{ fields, id: event.id, published: published !== null, ready, version }];
   });
   const key = ({ fields }: (typeof drafts)[number]) => `${fields.date} ${fields.time.start ?? ""}`;
   return { drafts: drafts.sort((a, b) => (key(a) < key(b) ? -1 : 1)) };
@@ -286,9 +273,9 @@ async function readDraft(request: Request, context: Context): Promise<DraftAnswe
 }
 
 async function createDraft(request: Request, context: Context): Promise<DraftAnswer> {
-  const { fields } = await readNewDraft(request);
+  const { fields, id } = await readNewDraft(request);
   lastDateFor(fields);
-  const id = randomUUID();
+  const { today } = clockOf(context);
   const draft = {
     changes: fields,
     fromDate: null,
@@ -296,11 +283,17 @@ async function createDraft(request: Request, context: Context): Promise<DraftAns
     ready: false,
     version: randomUUID(),
   };
-  await databaseOf(context).transaction(async (transaction) => {
-    await insertDraftEvent(transaction, id);
+  return databaseOf(context).transaction(async (transaction) => {
+    if (!(await insertDraftEvent(transaction, id))) {
+      // The page chose this id and is asking again, because it never heard the first answer.
+      const event = await lockEvent(transaction, id);
+      throw event === undefined || event.state === "deleted"
+        ? new CalendarError("CALENDAR_NOT_FOUND")
+        : new CalendarError("CALENDAR_DRAFT_CHANGED", { current: viewDraft(event, today) });
+    }
     await saveDraft(transaction, id, draft);
+    return { draft, event: null, id };
   });
-  return { draft, event: null, id };
 }
 
 /** Runs a change on one event that nobody else can change meanwhile. */
@@ -376,14 +369,16 @@ function changedDraft(event: StoredEvent, save: SaveDraft): StoredDraft | null {
   if (!isThere && revision === event.revision && date !== event.draft?.fromDate) {
     throw new CalendarError("CALENDAR_INVALID_REQUEST", { field: "date" });
   }
-  // While its date is gone, a draft keeps every change it was given. The date shown instead may have the
-  // same place by chance, or not be one that a new repeat fits.
-  const changes = isThere ? realChanges(shown, save.changes) : save.changes;
-  const next = withChanges(shown.fields, shown.originalDate, changes);
+  const { fields, originalDate } = shown;
+  const next = withChanges(fields, originalDate, save.changes);
   if (isThere) {
-    requireRepeat(shown.fields, date, next);
+    requireRepeat(fields, date, next);
   }
   requireNameWhenReady(next, ready);
+  // Only what is different, so a field left alone keeps following the published event. While its date is
+  // gone, a draft keeps every change it was given: the date shown instead may have the same place by
+  // chance, or not be one that a new repeat fits.
+  const changes = isThere ? changesBetween(fields, originalDate, next) : save.changes;
   return Object.keys(changes).length === 0
     ? null
     : {
@@ -437,16 +432,20 @@ function restoreDraft(_request: Request, context: Context): Promise<DraftAnswer>
   });
 }
 
+const viewChanged = (event: StoredEvent, date: IsoDate): Changed => ({
+  event: viewEvent(event, date),
+  revision: event.revision,
+});
+
 /** Writes a new revision, and answers with the event as it now looks from `date`. */
 async function saveRevision(
   event: StoredEvent,
-  schedule: Schedule,
   date: IsoDate,
   transaction: Database,
 ): Promise<Changed> {
-  const revision = event.revision + 1;
-  await saveSchedule(transaction, event.id, revision, schedule);
-  return { event: viewEvent({ ...event, revision, schedule }, date), revision };
+  const next = { ...event, revision: event.revision + 1 };
+  await saveSchedule(transaction, next);
+  return viewChanged(next, date);
 }
 
 async function publishDraft(request: Request, context: Context): Promise<Changed> {
@@ -455,7 +454,13 @@ async function publishDraft(request: Request, context: Context): Promise<Changed
     if (event.state === "deleted") {
       throw new CalendarError("CALENDAR_NOT_FOUND");
     }
-    requireVersion(event, publish.version, publish.date ?? clockOf(context).today);
+    const { scope, version } = publish;
+    const seenFrom = publish.date ?? clockOf(context).today;
+    if (event.published?.version === version && event.published.scope === scope) {
+      // The page is asking again, because it never heard the first answer.
+      return viewChanged(event, seenFrom);
+    }
+    requireVersion(event, version, seenFrom);
     const changes = trimmed(event.draft?.changes ?? {});
     if (changes.name !== undefined) {
       requireName(changes.name);
@@ -465,7 +470,7 @@ async function publishDraft(request: Request, context: Context): Promise<Changed
         ? publishNew(changes as EventFields)
         : publishChanges(event, changes, publish);
     await deleteDraft(transaction, event.id);
-    return saveRevision(event, schedule, date, transaction);
+    return saveRevision({ ...event, published: { scope, version }, schedule }, date, transaction);
   });
 }
 
@@ -520,7 +525,7 @@ async function cancelEvent(request: Request, context: Context): Promise<Changed>
     }
     const all = hasManyDates(event.schedule) ? scope : "all";
     const schedule = setCancelled(event.schedule, date, all, cancelled);
-    return saveRevision(event, schedule, date, transaction);
+    return saveRevision({ ...event, schedule }, date, transaction);
   });
 }
 
@@ -534,6 +539,7 @@ export function registerRoutes(http: ModuleHttpRouteRegistrar): void {
     handler: Handler<T>,
   ) => http.route({ handler: answer(handler), maxBodyBytes: BODY_BYTES, method, path, permission });
 
+  read("/church", READ, readChurch);
   read("/occurrences", READ, readOccurrences);
   read("/events", READ, readEvents);
   read("/events/:eventId", READ, readEvent);

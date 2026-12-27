@@ -9,11 +9,12 @@ import {
   parseModuleManifest,
 } from "@ekklesia/module-sdk";
 import moduleRuntime from "../../src/server/index.js";
+import { moduleFile } from "./files.js";
 
 export type Level = "nobody" | "read" | "write" | "publish";
 
 const manifest = parseModuleManifest(
-  JSON.parse(await readFile(new URL("../../ekklesia.module.json", import.meta.url), "utf8")),
+  JSON.parse(await readFile(moduleFile("ekklesia.module.json"), "utf8")),
 );
 
 /** Everything a permission includes, as the manifest declares it and the platform reads it. */

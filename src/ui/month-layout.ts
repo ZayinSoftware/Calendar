@@ -1,11 +1,18 @@
 import type { DraftSummary, ShownOccurrence } from "../shared/api.js";
 import { dayOf, type IsoDate } from "../shared/dates.js";
-import { compareOccurrences, lastDayOf, occurrencesBetween, scheduleOf } from "../shared/event.js";
-import { lastDateOf, readRule } from "../shared/rule.js";
+import {
+  compareOccurrences,
+  lastDateIn,
+  lastDayOf,
+  occurrencesBetween,
+  scheduleOf,
+} from "../shared/event.js";
 
 /** What the month shows: a published event on one date, or a new event nobody has published yet. */
 export interface ShownEvent extends ShownOccurrence {
   readonly draft: boolean;
+  /** The version of the draft that is shown. A published event has none. */
+  readonly version: string | undefined;
   /** Undefined until it is opened: only a draft comes with it. */
   readonly details: string | undefined;
 }
@@ -14,6 +21,7 @@ export const publishedEvent = (occurrence: ShownOccurrence): ShownEvent => ({
   ...occurrence,
   details: undefined,
   draft: false,
+  version: undefined,
 });
 
 /** The dates of events that are still drafts. Changes to a published event are left to its editor: the
@@ -25,9 +33,8 @@ export function draftEvents(
 ): ShownEvent[] {
   return drafts
     .filter(({ published }) => !published)
-    .flatMap(({ fields, id }) => {
-      const last =
-        fields.rule === null ? fields.date : lastDateOf(readRule(fields.rule), fields.date);
+    .flatMap(({ fields, id, version }) => {
+      const last = lastDateIn(fields);
       return last === undefined
         ? []
         : occurrencesBetween(scheduleOf(fields, last), from, to).map((occurrence) => ({
@@ -35,6 +42,7 @@ export function draftEvents(
             draft: true,
             eventId: id,
             rule: fields.rule,
+            version,
           }));
     });
 }

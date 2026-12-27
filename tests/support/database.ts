@@ -10,6 +10,7 @@ import {
 import { parseDrizzleMigrationJournal } from "@ekklesia/module-sdk";
 import { PGlite, type Transaction } from "@electric-sql/pglite";
 import pg from "pg";
+import { moduleFile } from "./files.js";
 
 /**
  * A real PostgreSQL for this module's tests, empty except for this module's own migrations.
@@ -88,12 +89,11 @@ const executorOver = (query: Query, inTransaction: InTransaction) =>
   }) as unknown as ModuleDatabaseExecutor;
 
 async function migrate(run: (statement: string) => Promise<unknown>): Promise<void> {
-  const drizzle = new URL("../../drizzle/", import.meta.url);
   const journal = parseDrizzleMigrationJournal(
-    JSON.parse(await readFile(new URL("meta/_journal.json", drizzle), "utf8")),
+    JSON.parse(await readFile(moduleFile("drizzle/meta/_journal.json"), "utf8")),
   );
   for (const { tag } of journal.entries) {
-    const text = await readFile(new URL(`${tag}.sql`, drizzle), "utf8");
+    const text = await readFile(moduleFile(`drizzle/${tag}.sql`), "utf8");
     for (const statement of text.split("--> statement-breakpoint")) {
       await run(statement);
     }

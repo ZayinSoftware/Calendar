@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Changed, DraftAnswer } from "../src/shared/api.js";
 import type { EventFields } from "../src/shared/event.js";
@@ -64,7 +65,10 @@ describe.runIf(server)("two people at once", () => {
   }
 
   async function publishedEvent(): Promise<string> {
-    const { body } = await ask<DraftAnswer>("write", "POST", "drafts", { fields: youthNight });
+    const { body } = await ask<DraftAnswer>("write", "POST", "drafts", {
+      fields: youthNight,
+      id: randomUUID(),
+    });
     await publish(body, { scope: "all" });
     return body.id;
   }
@@ -109,6 +113,16 @@ describe.runIf(server)("two people at once", () => {
       () => publish(draft, { scope: "all" }),
     );
     expect(statuses(answers)).toEqual([200, 409]);
+    expect(await overlaps()).toEqual([]);
+  });
+
+  it("publish one draft to the same dates, which happens once and is true for both", async () => {
+    const id = await publishedEvent();
+    const { body: draft } = await save(id, "2027-01-13", { place: "Gym" }, null);
+    const again = () => publish(draft, { scope: "following" });
+    const answers = await atOnce(id, again, again);
+    expect(statuses(answers)).toEqual([200, 200]);
+    expect(answers.map(({ body }) => body.revision)).toEqual([3, 3]);
     expect(await overlaps()).toEqual([]);
   });
 

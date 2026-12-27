@@ -1,6 +1,7 @@
 import type { ModuleDrizzleDatabase } from "@ekklesia/module-database/drizzle";
 import { and, desc, eq, gte, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import { eventDates, eventDrafts, eventParts, events } from "../schema/tables.js";
+import type { PublishDraft, Scope } from "../shared/api.js";
 import type { IsoDate } from "../shared/dates.js";
 import {
   daysOf,
@@ -25,7 +26,12 @@ export interface StoredEvent {
   readonly lastDay: IsoDate | null;
   readonly schedule: Schedule;
   readonly draft: StoredDraft | null;
+  /** What was published last, or null for an event that never was. */
+  readonly published: PublishedDraft | null;
 }
+
+/** Which draft was published, and to which dates. */
+export type PublishedDraft = Pick<PublishDraft, "scope" | "version">;
 
 export interface StoredDraft {
   readonly version: string;
@@ -113,6 +119,8 @@ function selectEvents(database: Database) {
         sql`(select coalesce(json_agg(p order by p.start_date), '[]') from ${eventParts} p where p.event_id = ${eventId})`.mapWith(
           (text: string) => (JSON.parse(text) as PartRow[]).map(readPart),
         ),
+      publishedDraft: events.publishedDraft,
+      publishedScope: events.publishedScope,
       ready: eventDrafts.ready,
       revision: events.revision,
       state: events.state,
@@ -137,6 +145,10 @@ const readEvent = (row: Row): StoredEvent => ({
         },
   id: row.id,
   lastDay: row.lastDay,
+  published:
+    row.publishedDraft === null
+      ? null
+      : { scope: row.publishedScope as Scope, version: row.publishedDraft },
   revision: row.revision,
   schedule: { dates: row.dates, parts: row.parts },
   state: row.state as StoredEvent["state"],
@@ -223,16 +235,25 @@ function matches(search: string | undefined): SQL | undefined {
   return or(inTable(eventParts), inTable(eventDates));
 }
 
-export async function insertDraftEvent(transaction: Database, id: string): Promise<void> {
-  await transaction.insert(events).values({ id, state: "draft" });
+/** Whether it was new. An event that has this id already is left as it is. */
+export async function insertDraftEvent(transaction: Database, id: string): Promise<boolean> {
+  const inserted = await transaction
+    .insert(events)
+    .values({ id, state: "draft" })
+    .onConflictDoNothing()
+    .returning({ id: events.id });
+  return inserted.length > 0;
 }
 
 /** Writes a published event's schedule and its next revision, in the transaction that locked it. */
 export async function saveSchedule(
   transaction: Database,
-  id: string,
-  revision: number,
-  schedule: Schedule,
+  {
+    id,
+    published,
+    revision,
+    schedule,
+  }: Pick<StoredEvent, "id" | "published" | "revision" | "schedule">,
 ): Promise<void> {
   const days = daysOf(schedule);
   if (days === undefined || hasOverlap(schedule)) {
@@ -246,6 +267,8 @@ export async function saveSchedule(
       firstDay: days.first,
       lastDay: days.last,
       publishedAt: sql`coalesce(${events.publishedAt}, now())`,
+      publishedDraft: published?.version ?? null,
+      publishedScope: published?.scope ?? null,
       revision,
       state: "published",
       updatedAt: sql`now()`,

@@ -147,13 +147,19 @@ describe("drafts in the month", () => {
     id: "a",
     published: false,
     ready: false,
+    version: "1",
     ...more,
   });
 
   it("show every date a new event would have", () => {
     const events = draftEvents([draft()], "2026-12-27", "2027-06-30");
     expect(events.map(({ date }) => date)).toEqual(["2027-01-01", "2027-02-05"]);
-    expect(events[0]).toMatchObject({ details: "Bring a friend", draft: true, eventId: "a" });
+    expect(events[0]).toMatchObject({
+      details: "Bring a friend",
+      draft: true,
+      eventId: "a",
+      version: "1",
+    });
   });
 
   it("leave changes to a published event to its editor", () => {
