@@ -36,6 +36,9 @@ export interface CopyState {
   readonly isDone: boolean;
 }
 
+/** A draft that someone looks over to publish it, on the event as it is then. */
+export type Reviewed = Pick<PublishDraft, "date" | "revision" | "version">;
+
 /** What a new event starts from. Internal, so that nothing becomes public by accident. */
 export const newFields = (date: IsoDate): EventFields => ({
   date,
@@ -145,6 +148,14 @@ export class WorkingCopy {
     return this.#state.saving === "saved" && this.#state.newer === null && !this.#isUnsaved;
   }
 
+  /** What there is to publish, as the server last told it. */
+  get reviewed(): Reviewed | undefined {
+    const { draft, event } = this.#state.latest ?? {};
+    return draft == null
+      ? undefined
+      : { date: draft.fromDate, revision: event?.revision ?? null, version: draft.version };
+  }
+
   edit(change: Partial<EventFields>): void {
     if (this.#state.isPublishing) {
       return;
@@ -249,28 +260,20 @@ export class WorkingCopy {
   }
 
   /**
-   * Publishes the version of the draft that someone looked over, and nothing else. Whether it did: not
-   * when there is another version by now. Nothing can be typed until the answer is here, because it
-   * would be neither published nor kept.
+   * Publishes what someone looked over, whatever this copy has learned since: the server refuses it when
+   * the draft or the event has changed. Whether it did: not while something typed is still to be stored.
+   * Nothing can be typed until the answer is here, because it would be neither published nor kept.
    */
   async publish(
-    version: string,
+    reviewed: Reviewed,
     { loseDates, scope }: Pick<PublishDraft, "loseDates" | "scope">,
   ): Promise<boolean> {
     this.#set({ isPublishing: true });
     try {
-      await this.flush();
-      const { draft, event } = this.#state.latest ?? {};
-      if (!this.isSettled || draft?.version !== version) {
+      if (!(await this.flush())) {
         return false;
       }
-      await this.#api.publish(this.id, {
-        date: draft.fromDate,
-        loseDates,
-        revision: event?.revision ?? null,
-        scope,
-        version,
-      });
+      await this.#api.publish(this.id, { ...reviewed, loseDates, scope });
       this.#finish();
       return true;
     } finally {
@@ -279,15 +282,17 @@ export class WorkingCopy {
   }
 
   /**
-   * Throws the draft away. What went: the whole event if it was never published, or the changes to it.
-   * Undefined when someone published it first, and there was nothing left to throw away.
+   * Throws the draft away, or only the version of it that someone was asked about. What went: the whole
+   * event if it was never published, or the changes to it. Undefined when nothing did, because there is
+   * another version by now, or someone published it first.
    */
-  async discard(): Promise<"changes" | "event" | undefined> {
+  async discard(version?: string): Promise<"changes" | "event" | undefined> {
     const before = this.#state.latest?.event ?? null;
     await this.flush();
     const { draft = null, event = null } = this.#state.latest ?? {};
     const isPublished = event !== null && event.revision !== before?.revision;
-    if (isPublished && (before === null || draft === null)) {
+    const isAnother = version !== undefined && draft?.version !== version;
+    if (isAnother || (isPublished && (before === null || draft === null))) {
       return undefined;
     }
     if (draft !== null) {

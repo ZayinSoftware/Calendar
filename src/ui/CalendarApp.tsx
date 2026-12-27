@@ -242,9 +242,9 @@ function Pages({ context }: { readonly context: ModuleUiHostContext }): ReactEle
     },
   };
 
-  const onDiscard = (copy: WorkingCopy) =>
+  const onDiscard = (copy: WorkingCopy, version?: string) =>
     attempt(async () => {
-      const discarded = await copy.discard();
+      const discarded = await copy.discard(version);
       if (discarded === undefined) {
         onChanged();
         setNotice({ isProblem: true, title: CHANGED });
