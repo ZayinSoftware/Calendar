@@ -50,6 +50,14 @@ export function fieldsOf({ draft, event }: DraftAnswer): EventFields {
     : withChanges(event.fields, event.originalDate, draft?.changes ?? {});
 }
 
+/** Whether the event has lost the date these changes were made for, so that someone has to choose. */
+export const isDateGone = ({ draft, event }: DraftAnswer): boolean =>
+  draft !== null && event !== null && draft.fromDate !== event.originalDate;
+
+/** The original date the work on an event is for. A new event has none. */
+const dateOf = ({ draft, event }: DraftAnswer): IsoDate | null =>
+  draft?.fromDate ?? event?.originalDate ?? null;
+
 const isSame = (a: EventFields, b: EventFields): boolean =>
   Object.keys(changesBetween(a, a.date, b)).length === 0 && a.rule === b.rule;
 
@@ -101,6 +109,8 @@ export class WorkingCopy {
   readonly id: string;
   readonly #api: CalendarApi;
   readonly #blank: EventFields;
+  /** The date all of this is for, whatever date the event is shown on. */
+  #date: IsoDate | null;
   readonly #listeners = new Set<() => void>();
   /** Undefined while the repeat is the event's own. */
   #chosen: ChosenRepeat | undefined;
@@ -116,6 +126,7 @@ export class WorkingCopy {
     this.id = id;
     this.#api = api;
     this.#blank = "id" in opened ? fieldsOf(opened) : opened;
+    this.#date = latest === null ? null : dateOf(latest);
     this.#state = {
       fields: this.#fieldsOf(latest),
       gone: false,
@@ -170,6 +181,23 @@ export class WorkingCopy {
     });
   }
 
+  /** Makes these changes for the date on screen, now that the event has lost the one they were for. */
+  takeShownDate(): void {
+    const { fields, latest } = this.#state;
+    const event = latest?.event ?? null;
+    const before = this.#date;
+    if (event === null || before === null) {
+      return;
+    }
+    this.#date = event.originalDate;
+    if (fields.rule !== null && repeatOf(fields, event) === undefined) {
+      // A repeat chosen for the date that is gone, such as the 13th of every month, moves along.
+      const rule = formatRule(moveRule(readRule(fields.rule), before, fields.date));
+      this.edit({ rule });
+    }
+    this.#changed(0);
+  }
+
   #edit(fields: EventFields): void {
     // Nothing is ready to publish without a name.
     this.#set({ fields, ready: this.#state.ready && fields.name.trim() !== "" });
@@ -193,12 +221,13 @@ export class WorkingCopy {
 
   /** Takes over what the server just said, keeping anything typed since. */
   adopt(latest: DraftAnswer): void {
-    const hasTyped = this.#isUnsaved;
-    this.#set({ latest });
-    if (hasTyped) {
+    if (!this.#isUnsaved) {
+      this.#replace(latest);
+    } else if (latest.draft?.version === this.#state.latest?.draft?.version) {
+      this.#rebase(latest);
       this.#changed(0);
     } else {
-      this.#replace(latest);
+      this.#set({ newer: latest });
     }
   }
 
@@ -254,22 +283,48 @@ export class WorkingCopy {
 
   /** Settles a conflict: with the newer version, or with this person's work in its place. */
   resolve(keep: "mine" | "theirs"): void {
-    const { newer } = this.#state;
+    const { latest, newer } = this.#state;
     if (newer === null) {
       return;
     }
-    this.#set({ latest: newer, newer: null });
+    this.#set({ newer: null });
     if (keep === "theirs") {
       this.#replace(newer);
       this.#set({ saving: "saved" });
-    } else {
-      this.#changed(0);
+      return;
     }
+    const event = latest?.event ?? null;
+    if (event !== null && event.originalDate === this.#date) {
+      // Theirs may be for another date. This one stays for its own, on the event as it was opened.
+      this.#set({ latest: { ...newer, event } });
+    } else {
+      this.#date = dateOf(newer);
+      this.#set({ latest: newer });
+    }
+    this.#changed(0);
   }
 
   #replace(latest: DraftAnswer): void {
+    this.#date = dateOf(latest);
     this.#chosen = this.#chosenIn(latest);
-    this.#set({ fields: fieldsOf(latest), ready: latest.draft?.ready ?? false });
+    this.#set({ fields: fieldsOf(latest), latest, ready: latest.draft?.ready ?? false });
+  }
+
+  /** Puts what was typed on the event as it is now, so that a field left alone follows the event. */
+  #rebase(latest: DraftAnswer): void {
+    const { fields, latest: before } = this.#state;
+    const [from, to] = [before?.event ?? null, latest.event];
+    this.#date = dateOf(latest);
+    this.#set({ latest });
+    if (from === null || to === null) {
+      return;
+    }
+    if (from.revision !== to.revision || from.originalDate !== to.originalDate) {
+      const changes = changesBetween(from.fields, from.originalDate, fields);
+      const next = withChanges(to.fields, to.originalDate, changes);
+      this.#chosen = changes.rule === undefined ? undefined : this.#chosenAs(next);
+      this.#set({ fields: next });
+    }
   }
 
   #chosenIn(answer: DraftAnswer | null): ChosenRepeat | undefined {
@@ -292,8 +347,9 @@ export class WorkingCopy {
     if (!isSame(fields, this.#fieldsOf(latest))) {
       return true;
     }
-    // Only a draft can be ready. A published event without changes has none.
-    return latest !== null && latest.draft !== null && latest.draft.ready !== ready;
+    // Only a draft can be ready, or for a date. A published event without changes has none.
+    const draft = latest?.draft ?? null;
+    return draft !== null && (draft.ready !== ready || draft.fromDate !== this.#date);
   }
 
   #changed(after: number): void {
@@ -324,9 +380,10 @@ export class WorkingCopy {
       try {
         const latest = await this.#store(this.#state);
         this.#unconfirmed = undefined;
-        this.#set({ latest });
-        if (this.#state.fields === fields) {
-          // Nothing was typed meanwhile, so what is stored is what there is.
+        const isTyping = this.#state.fields !== fields;
+        this.#rebase(latest);
+        if (!isTyping) {
+          // What is stored is what there is.
           this.#set({ fields: fieldsOf(latest) });
         }
         if (latest.draft === null) {
@@ -350,7 +407,7 @@ export class WorkingCopy {
     const { draft, event } = latest;
     return this.#api.saveDraft(this.id, {
       changes: event === null ? fields : changesBetween(event.fields, event.originalDate, fields),
-      date: event?.originalDate ?? null,
+      date: this.#date,
       ready,
       revision: event?.revision ?? null,
       version: draft?.version ?? null,
@@ -369,7 +426,12 @@ export class WorkingCopy {
         (fields) => fields !== undefined && isSame(fields, theirs),
       );
       this.#unconfirmed = undefined;
-      this.#set(isKnown ? { latest: current } : { newer: current });
+      if (isKnown) {
+        this.#date = dateOf(current);
+        this.#set({ latest: current });
+      } else {
+        this.#set({ newer: current });
+      }
       return isKnown;
     }
     if (isGone(error)) {
