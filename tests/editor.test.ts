@@ -478,6 +478,19 @@ describe("someone who may only read", () => {
     expect(page.querySelector(".calendar-day__empty")).toBeNull();
     expect(() => button(page, /New event/)).toThrow();
   });
+
+  it("is told when the event could not be loaded again", async () => {
+    const id = await published({ details: "Games and worship." });
+    const { page } = await open(`events/${id}/2026-12-30`, "read");
+    await says(page, "Games and worship.");
+    isOffline = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await says(page, "This may be out of date.");
+    expect(page.textContent).toContain("Games and worship.");
+    isOffline = false;
+    await press(page, /^Try again$/);
+    await saysNot(page, "This may be out of date.");
+  });
 });
 
 describe("cancelling", () => {
