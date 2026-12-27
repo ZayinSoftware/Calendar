@@ -8,6 +8,8 @@ const FAILURES = {
   CALENDAR_EVENT_CHANGED: [409, "This event has changed since you opened it."],
   /** Someone saved the draft after the caller read it. The answer carries the newest one. */
   CALENDAR_DRAFT_CHANGED: [409, "Someone else has changed this draft."],
+  /** The event no longer has the date the draft was made for. The answer carries what is there now. */
+  CALENDAR_DATE_GONE: [409, "The date these changes were made for is no longer on the calendar."],
   /** Publishing would drop changes made to single dates. The answer lists them. */
   CALENDAR_DATES_LOST: [409, "Changes made to single dates would be lost."],
   /** "This and following" cannot start on or before a date that stays. The answer says which. */

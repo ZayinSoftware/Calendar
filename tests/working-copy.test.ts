@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DraftAnswer, DraftsAnswer } from "../src/shared/api.js";
+import type { EventFields } from "../src/shared/event.js";
 import { type CalendarApi, createApi, newId } from "../src/ui/api.js";
-import { newFields, WorkingCopy } from "../src/ui/working-copy.js";
+import { isDateGone, newFields, WorkingCopy } from "../src/ui/working-copy.js";
 import { type Ask, openCalendar } from "./support/calendar.js";
 import { openTestDatabase, type TestDatabase } from "./support/database.js";
 
@@ -76,6 +77,21 @@ async function openPublished(date = "2027-01-06"): Promise<WorkingCopy> {
 
 /** Somebody else at the same draft, with a page of their own. */
 const someoneElse = async (id: string) => new WorkingCopy(api, id, await stored(id));
+
+/** Somebody else changes the published event, from its first date on. */
+async function publishElsewhere(id: string, change: Partial<EventFields>): Promise<void> {
+  const theirs = new WorkingCopy(api, id, await api.draft(id, "2026-12-30"));
+  theirs.edit(change);
+  await theirs.flush();
+  const { draft, event } = theirs.state().latest as DraftAnswer;
+  await theirs.publish({
+    date: draft?.fromDate ?? null,
+    loseDates: false,
+    revision: event?.revision ?? null,
+    scope: "all",
+    version: draft?.version ?? "",
+  });
+}
 
 describe("a new event", () => {
   it("leaves nothing behind when nothing was entered", async () => {
@@ -274,6 +290,96 @@ describe("changes to a published event", () => {
       draft: { changes: { details: "Bring a friend" } },
       event: { fields: { place: "Gym" }, revision: 3 },
     });
+  });
+});
+
+describe("a date the event loses meanwhile", () => {
+  const ENDS_ON_THE_6TH = { rule: "FREQ=WEEKLY;BYDAY=WE;WKST=SU;UNTIL=20270106" };
+
+  it("keeps its changes until someone picks another", async () => {
+    const copy = await openPublished("2027-01-13");
+    await publishElsewhere(copy.id, ENDS_ON_THE_6TH);
+    for (const place of ["Gym", "Gymnasium"]) {
+      copy.edit({ place });
+      expect(await copy.flush()).toBe(true);
+      expect(copy.state()).toMatchObject({
+        fields: { date: "2027-01-06", place },
+        latest: { draft: { changes: { place }, fromDate: "2027-01-13" } },
+      });
+      expect(isDateGone(copy.state().latest as DraftAnswer)).toBe(true);
+    }
+
+    copy.takeShownDate();
+    expect(await copy.flush()).toBe(true);
+    expect(copy.state().latest?.draft).toMatchObject({
+      changes: { place: "Gymnasium" },
+      fromDate: "2027-01-06",
+    });
+    expect(isDateGone(copy.state().latest as DraftAnswer)).toBe(false);
+  });
+
+  it("takes a repeat that was chosen for it along to the next", async () => {
+    const copy = await openPublished("2027-01-13");
+    await publishElsewhere(copy.id, ENDS_ON_THE_6TH);
+    copy.edit({ rule: "FREQ=MONTHLY;BYMONTHDAY=13" });
+    expect(await copy.flush()).toBe(true);
+    copy.takeShownDate();
+    expect(await copy.flush()).toBe(true);
+    expect((await stored(copy.id)).draft).toMatchObject({
+      changes: { rule: "FREQ=MONTHLY;BYMONTHDAY=6" },
+      fromDate: "2027-01-06",
+    });
+  });
+});
+
+describe("a published event that changes under someone's work", () => {
+  it("keeps what they typed while a save was under way to what they typed", async () => {
+    const copy = await openPublished("2027-01-13");
+    await publishElsewhere(copy.id, {
+      place: "Chapel",
+      rule: "FREQ=WEEKLY;BYDAY=WE;WKST=SU;UNTIL=20270106",
+    });
+    copy.edit({ name: "Teen Night" });
+    const saved = copy.flush();
+    copy.edit({ details: "Bring a friend." });
+    expect(await saved).toBe(true);
+    expect((await stored(copy.id)).draft?.changes).toEqual({
+      details: "Bring a friend.",
+      name: "Teen Night",
+    });
+    expect(copy.state().fields).toMatchObject({ date: "2027-01-06", place: "Chapel" });
+  });
+
+  it("offers a newer draft to someone who was typing when it came", async () => {
+    const copy = await openPublished();
+    copy.edit({ place: "Gym" });
+    await copy.flush();
+    const theirs = await someoneElse(copy.id);
+    theirs.edit({ place: "Chapel" });
+    await theirs.flush();
+    copy.edit({ place: "Gymnasium" });
+    copy.adopt(await stored(copy.id));
+    expect(await copy.flush()).toBe(false);
+    expect(copy.state()).toMatchObject({
+      fields: { place: "Gymnasium" },
+      newer: { draft: { changes: { place: "Chapel" } } },
+    });
+  });
+
+  it("keeps someone's own work for its own date, over a draft for another", async () => {
+    const mine = await openPublished("2027-01-13");
+    const theirs = new WorkingCopy(api, mine.id, await api.draft(mine.id, "2027-01-20"));
+    theirs.edit({ place: "Chapel" });
+    await theirs.flush();
+    mine.edit({ details: "Bring a friend." });
+    expect(await mine.flush()).toBe(false);
+    mine.resolve("mine");
+    expect(await mine.flush()).toBe(true);
+    expect(await stored(mine.id)).toMatchObject({
+      draft: { changes: { details: "Bring a friend." }, fromDate: "2027-01-13" },
+      event: { originalDate: "2027-01-13" },
+    });
+    expect((await stored(mine.id)).draft?.changes).toEqual({ details: "Bring a friend." });
   });
 });
 

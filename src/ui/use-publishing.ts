@@ -3,7 +3,7 @@ import type { Scope } from "../shared/api.js";
 import type { IsoDate } from "../shared/dates.js";
 import { currentOf, RequestError } from "./api.js";
 import { shortDate } from "./words.js";
-import type { WorkingCopy } from "./working-copy.js";
+import { isDateGone, type WorkingCopy } from "./working-copy.js";
 
 /** What has to be answered before a draft can be published. */
 type Question =
@@ -50,7 +50,7 @@ export function usePublishing(
     setProblem(undefined);
     try {
       await copy.publish({
-        date: event?.originalDate ?? null,
+        date: draft.fromDate,
         loseDates,
         revision: event?.revision ?? null,
         scope,
@@ -86,7 +86,8 @@ export function usePublishing(
     const isSaved = await copy.flush();
     setIsBusy(false);
     const { latest } = copy.state();
-    if (!isSaved || latest?.draft == null) {
+    // The page asks for another date first when the event has lost this one.
+    if (!isSaved || latest?.draft == null || isDateGone(latest)) {
       return;
     }
     const { draft, event } = latest;

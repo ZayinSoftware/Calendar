@@ -399,6 +399,39 @@ describe("changes to a published event", () => {
     expect((await eventOn(id, "2026-12-30")).fields.place).toBe("Gym");
   });
 
+  it("ask for another date when someone else has removed theirs", async () => {
+    const id = await published();
+    const { page } = await open(`events/${id}/2027-01-13`);
+    const { body: theirs } = await ask<DraftAnswer>("write", "PUT", `drafts/${id}`, {
+      changes: { rule: "FREQ=WEEKLY;BYDAY=WE;WKST=SU;UNTIL=20270106" },
+      date: "2026-12-30",
+      ready: false,
+      revision: 2,
+      version: null,
+    });
+    await ask("publish", "POST", `events/${id}/publish`, {
+      date: "2026-12-30",
+      loseDates: false,
+      revision: 2,
+      scope: "all",
+      version: theirs.draft?.version,
+    });
+
+    await type(page, "Where", "Gym");
+    await says(page, "These changes were for Wed, Jan 13, which isn't on the calendar any more.");
+    expect((button(page, /^Publish$/) as HTMLButtonElement).disabled).toBe(true);
+    expect(await draftsNow()).toMatchObject([{ fields: { place: "Gym" } }]);
+
+    await press(page, /^Use them for Wed, Jan 6$/);
+    await saysNot(page, "These changes were for");
+    expect(page.textContent).not.toContain("a draft someone began");
+    await press(page, /^Publish$/);
+    await press(await dialog(page), /^Publish$/);
+    await says(page, "Published");
+    expect((await eventOn(id, "2027-01-06")).fields.place).toBe("Gym");
+    expect((await eventOn(id, "2026-12-30")).fields.place).toBe("Fellowship Hall");
+  });
+
   it("can be thrown away", async () => {
     const id = await published();
     const { page } = await open(`events/${id}/2026-12-30`);

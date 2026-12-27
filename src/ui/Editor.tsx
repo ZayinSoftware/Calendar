@@ -41,6 +41,7 @@ import { dayAndMonth, shortDate } from "./words.js";
 import {
   type CopyState,
   fieldsOf,
+  isDateGone,
   problemsIn,
   repeatOf,
   type WorkingCopy,
@@ -88,6 +89,8 @@ export function Editor(props: {
   const page = useRef<HTMLDivElement>(null);
   const name = useRef<HTMLInputElement>(null);
   const publishing = usePublishing(copy, today, props.onPublished);
+  // Someone has to choose first.
+  const isWaiting = state.newer !== null || (latest !== null && isDateGone(latest));
   const [isDiscarding, setIsDiscarding] = useState(false);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, for an event with nothing in it yet.
@@ -131,7 +134,7 @@ export function Editor(props: {
 
   const mainAction = !hasDraft ? undefined : can.publish ? (
     <Button
-      disabled={publishing.isBusy || state.newer !== null}
+      disabled={publishing.isBusy || isWaiting}
       onClick={() => void onPublish()}
       variant="primary"
     >
@@ -141,6 +144,7 @@ export function Editor(props: {
     <Button onClick={() => copy.setReady(false)}>Not ready yet</Button>
   ) : (
     <Button
+      disabled={isWaiting}
       onClick={() => {
         if (fields.name.trim() === "") {
           askForName();
@@ -352,6 +356,7 @@ function Notices(props: {
 }): ReactNode {
   const { copy, requested, state, today } = props;
   const { latest, newer } = state;
+  const [hasChosenDate, setHasChosenDate] = useState(false);
   if (newer !== null) {
     const theirs = fieldsOf(newer);
     return (
@@ -383,6 +388,25 @@ function Notices(props: {
   }
   const draft = latest?.draft ?? null;
   const event = latest?.event ?? null;
+  if (latest !== null && isDateGone(latest) && draft?.fromDate != null && event !== null) {
+    return (
+      <InlineNotice tone="warning">
+        These changes were for {shortDate(draft.fromDate, today)}, which isn't on the calendar any
+        more.
+        <span className="calendar-choices">
+          <Button
+            onClick={() => {
+              setHasChosenDate(true);
+              copy.takeShownDate();
+            }}
+            size="sm"
+          >
+            Use them for {shortDate(event.fields.date, today)}
+          </Button>
+        </span>
+      </InlineNotice>
+    );
+  }
   return (
     <>
       {props.problem === undefined ? undefined : (
@@ -396,7 +420,8 @@ function Notices(props: {
       {draft !== null &&
       event !== null &&
       requested !== undefined &&
-      requested !== event.originalDate ? (
+      requested !== event.originalDate &&
+      !hasChosenDate ? (
         <InlineNotice>
           This is a draft someone began for {shortDate(event.fields.date, today)}.
         </InlineNotice>
