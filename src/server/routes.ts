@@ -372,14 +372,15 @@ function changedDraft(event: StoredEvent, save: SaveDraft): StoredDraft | null {
   }
   // A date the event has lost since it was opened stays the draft's own, so that its changes never land
   // on a date nobody chose. Any other date has to be one the event has.
-  const wasThere = revision < event.revision || date === event.draft?.fromDate;
-  if (date !== shown.originalDate && !wasThere) {
+  const isThere = date === shown.originalDate;
+  if (!isThere && revision === event.revision && date !== event.draft?.fromDate) {
     throw new CalendarError("CALENDAR_INVALID_REQUEST", { field: "date" });
   }
-  const changes = realChanges(shown, save.changes);
+  // While its date is gone, a draft keeps every change it was given. The date shown instead may have the
+  // same place by chance, or not be one that a new repeat fits.
+  const changes = isThere ? realChanges(shown, save.changes) : save.changes;
   const next = withChanges(shown.fields, shown.originalDate, changes);
-  if (date === shown.originalDate) {
-    // One chosen for a date that is gone, the 13th of every month say, need not fit the date shown.
+  if (isThere) {
     requireRepeat(shown.fields, date, next);
   }
   requireNameWhenReady(next, ready);

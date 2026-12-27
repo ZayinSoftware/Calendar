@@ -403,6 +403,30 @@ describe("changing a published event", () => {
     });
   });
 
+  it("keeps a change that the nearest date has already, until a date is chosen", async () => {
+    const { id } = await published();
+    const gym = await change(id, "2027-01-06", { place: "Gym" });
+    await publish(gym.body, { scope: "this" });
+    const open = (await ask<DraftAnswer>("write", "GET", `drafts/${id}?date=2027-01-13`)).body;
+    const ended = { rule: `${WEDNESDAYS};UNTIL=20270106` };
+    await publish((await change(id, "2026-12-30", ended)).body);
+
+    // The date shown instead is the 6th, which is in the Gym too.
+    const opened = { revision: open.event?.revision, version: null };
+    const { body: first } = await change(id, "2027-01-13", { place: "Gym" }, opened);
+    const { body: again } = await change(id, "2027-01-13", { place: "Gym" });
+    for (const { draft, event } of [first, again]) {
+      expect(event).toMatchObject({ fields: { place: "Gym" }, originalDate: "2027-01-06" });
+      expect(draft).toMatchObject({ changes: { place: "Gym" }, fromDate: "2027-01-13" });
+    }
+
+    const { body: chosen } = await change(id, "2026-12-30", again.draft?.changes ?? {});
+    expect(chosen.draft).toMatchObject({ changes: { place: "Gym" }, fromDate: "2026-12-30" });
+    // On a date that is there, only what is different counts.
+    const { body: same } = await change(id, "2027-01-06", chosen.draft?.changes ?? {});
+    expect(same.draft).toBeNull();
+  });
+
   it("cannot be made for a date the event never had", async () => {
     const { id } = await published();
     expect(await change(id, "2027-01-14", { place: "Gym" })).toMatchObject({
