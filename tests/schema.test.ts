@@ -88,6 +88,10 @@ describe("events", () => {
     ["a draft that was published", { published_at: "2026-12-26", state: "draft" }],
     ["a deleted event with no deletion time", { state: "deleted" }],
     [
+      "deleting an event that was published",
+      { deleted_at: "2026-12-27", published_at: "2026-12-26", state: "deleted" },
+    ],
+    [
       "a last day before the first",
       { first_day: "2026-12-30", last_day: "2026-12-29", state: "draft" },
     ],
@@ -117,25 +121,12 @@ describe("parts", () => {
     ).rejects.toMatchObject(CHECK_VIOLATION);
   });
 
-  it("refuses two live parts of one event that start on one date", async () => {
+  it("refuses two parts of one event that start on one date", async () => {
     const id = await publishedEvent();
     await insert("calendar_event_parts", youthNight(id));
     await expect(insert("calendar_event_parts", youthNight(id))).rejects.toMatchObject(
       UNIQUE_VIOLATION,
     );
-  });
-
-  it("keeps deleted parts beside a later one that starts on the same date", async () => {
-    const id = await publishedEvent();
-    for (const deletedIn of [3, 5, null]) {
-      await insert("calendar_event_parts", { ...youthNight(id), deleted_in: deletedIn });
-    }
-    expect(
-      await database.sql(
-        "select deleted_in from calendar_event_parts where event_id = $1 order by deleted_in",
-        [id],
-      ),
-    ).toEqual([{ deleted_in: 3 }, { deleted_in: 5 }, { deleted_in: null }]);
   });
 });
 

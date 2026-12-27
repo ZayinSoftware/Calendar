@@ -187,7 +187,7 @@ describe("the month", () => {
     expect(document.activeElement).toBe(button(container, /Youth Night/));
   });
 
-  it("says when an event has been deleted since", async () => {
+  it("says when an event no longer has that date", async () => {
     // Without the date asked for, the server answers with the event's nearest one.
     answers["events/Youth Night?date=2026-12-30"] = opened({
       date: "2027-01-06",
@@ -196,7 +196,7 @@ describe("the month", () => {
     const container = await mount({ permissions: READ });
     await press(container, /Youth Night/);
     expect(container.querySelector("[role=dialog]")?.textContent).toContain(
-      "This event has been deleted.",
+      "This is no longer on the calendar.",
     );
   });
 

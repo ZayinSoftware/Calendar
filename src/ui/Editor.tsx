@@ -22,7 +22,7 @@ import type { DraftAnswer } from "../shared/api.js";
 import type { IsoDate } from "../shared/dates.js";
 import {
   type EventFields,
-  liveDatesFrom,
+  originalDatesFrom,
   scheduleOf,
   TEXT_LIMITS,
   type Visibility,
@@ -54,7 +54,7 @@ function nextDates(fields: EventFields, event: DraftAnswer["event"]): IsoDate[] 
   const dates: IsoDate[] = [];
   if (fields.rule !== null && repeat !== undefined) {
     const { from, last } = repeat;
-    for (const date of liveDatesFrom(scheduleOf({ ...fields, date: from }, last), from)) {
+    for (const date of originalDatesFrom(scheduleOf({ ...fields, date: from }, last), from)) {
       // Moved on its own, the first one is not where the repeat has it.
       dates.push(date === from ? fields.date : date);
       if (dates.length === NEXT_DATES) {
@@ -158,7 +158,7 @@ export function Editor(props: {
     return (
       <>
         <BackLink place={props.back} />
-        <EmptyState title="Someone else has deleted this event" />
+        <EmptyState title="Someone else has deleted this draft" />
       </>
     );
   }

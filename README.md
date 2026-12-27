@@ -19,12 +19,12 @@ module package.
 Calendar is being built one pull request at a time. What is here now:
 
 - the manifest: its permissions, its one setting, and its two Dashboard pages;
-- the four tables, in one migration;
-- two [decision records](docs/architecture/decisions/README.md): how an event is kept, and how church
-  time and repeats work;
+- the four tables;
+- three [decision records](docs/architecture/decisions/README.md): how an event is kept, how church time
+  and repeats work, and why a published event is cancelled and never deleted;
 - the dates engine, and every route the pages need;
 - the month, an event's details, and the Events page;
-- the editor, which saves as you type, with publishing, cancelling, and deleting with Undo.
+- the editor, which saves as you type, with publishing, cancelling, and deleting drafts with Undo.
 
 It has not run in a real Ekklesia yet: that comes next.
 
@@ -34,7 +34,7 @@ It has not run in a real Ekklesia yet: that comes next.
 | --- | --- |
 | `calendar.events.read` | see published events, including internal ones |
 | `calendar.events.write` | also see drafts, and make, change, and delete them |
-| `calendar.events.publish` | also publish events, and change, cancel, or delete published ones |
+| `calendar.events.publish` | also publish events, and change or cancel published ones |
 
 Each includes the one before.
 
@@ -62,8 +62,6 @@ request and answer.
 | `POST /drafts/:eventId/restore` | write | undo discarding a draft |
 | `POST /events/:eventId/publish` | publish | publish a draft: for this date, this and following, or all |
 | `POST /events/:eventId/cancel` | publish | cancel dates, or bring them back |
-| `POST /events/:eventId/delete` | publish | delete dates |
-| `POST /events/:eventId/restore` | publish | undo the deletion that was the last change |
 
 Whoever changes something says which `revision` or draft `version` they were looking at. If someone else
 was faster, the answer is 409 with what is there now, and nothing is changed.

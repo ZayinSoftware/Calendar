@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { moduleDrizzle } from "@ekklesia/module-database/drizzle";
 import type { ModuleHttpRouteRegistrar, ModuleRouteHandlerContext } from "@ekklesia/module-sdk";
 import type {
-  ChangeDates,
   Changed,
   Church,
   DraftAnswer,
@@ -35,21 +34,19 @@ import {
   withChanges,
 } from "../shared/event.js";
 import { monthOf, rangeOf } from "../shared/month.js";
-import { applyChanges, deleteDates, restoreDates, setCancelled } from "./changes.js";
+import { applyChanges, setCancelled } from "./changes.js";
 import { type ChurchClock, churchClock } from "./clock.js";
 import { CalendarError } from "./errors.js";
 import {
   lastDateFor,
   readAfter,
   readCancelDates,
-  readChangeDates,
   readFields,
   readId,
   readNewDraft,
   readPublishDraft,
   readQuery,
   readQueryDate,
-  readRestoreDates,
   readSaveDraft,
   readSearch,
 } from "./requests.js";
@@ -120,7 +117,7 @@ function shown(event: StoredEvent, { details: _, ...occurrence }: Occurrence): S
   };
 }
 
-/** An event as it looks from `date`, or from the nearest date it still has. */
+/** An event as it looks from `date`, or from the nearest date it has. */
 function viewEvent(event: StoredEvent, date: IsoDate): EventAnswer | null {
   const originalDate = nearestDate(event.schedule, date);
   if (originalDate === undefined) {
@@ -394,8 +391,8 @@ function requireRepeat(shown: EventFields, originalDate: IsoDate, next: EventFie
   }
 }
 
-/** Deletes a draft. An event that was never published goes with it, and can come back; the changes to a
- * published event are simply dropped. */
+/** Deletes a draft. An event that was never published goes with it, and can come back. A published one
+ * stays as it is: only the changes to it are dropped (ADR 0003). */
 function discardDraft(request: Request, context: Context): Promise<{ readonly deleted: true }> {
   const version = readId(readQuery(request, ["version"]).version, "version");
   return changeEvent(context, async (event, transaction) => {
@@ -414,7 +411,7 @@ function discardDraft(request: Request, context: Context): Promise<{ readonly de
 
 function restoreDraft(_request: Request, context: Context): Promise<DraftAnswer> {
   return changeEvent(context, async (event, transaction) => {
-    if (event.state !== "deleted" || event.schedule.parts.length > 0) {
+    if (event.state !== "deleted") {
       throw new CalendarError("CALENDAR_NOT_FOUND");
     }
     await setDraftDeleted(transaction, event.id, false);
@@ -491,12 +488,9 @@ function publishChanges(
   return applied;
 }
 
-/** Changes some of a published event's dates without a draft. */
-function changeDates(
-  context: Context,
-  { date, revision, scope }: ChangeDates,
-  change: (schedule: Schedule, scope: ChangeDates["scope"], revision: number) => Schedule,
-): Promise<Changed> {
+/** Crosses out some of a published event's dates, or puts them back. */
+async function cancelEvent(request: Request, context: Context): Promise<Changed> {
+  const { cancelled, date, revision, scope } = await readCancelDates(request);
   return changeEvent(context, async (event, transaction) => {
     if (event.state !== "published") {
       throw new CalendarError("CALENDAR_NOT_FOUND");
@@ -506,39 +500,8 @@ function changeDates(
       throw new CalendarError("CALENDAR_INVALID_REQUEST", { field: "date" });
     }
     const all = hasManyDates(event.schedule) ? scope : "all";
-    const schedule = change(event.schedule, all, event.revision + 1);
+    const schedule = setCancelled(event.schedule, date, all, cancelled);
     return saveRevision(event, schedule, date, transaction);
-  });
-}
-
-async function cancelEvent(request: Request, context: Context): Promise<Changed> {
-  const { cancelled, ...dates } = await readCancelDates(request);
-  return changeDates(context, dates, (schedule, scope) =>
-    setCancelled(schedule, dates.date, scope, cancelled),
-  );
-}
-
-async function deleteEvent(request: Request, context: Context): Promise<Changed> {
-  const dates = await readChangeDates(request);
-  return changeDates(context, dates, (schedule, scope, revision) =>
-    deleteDates(schedule, dates.date, scope, revision),
-  );
-}
-
-async function restoreEvent(request: Request, context: Context): Promise<Changed> {
-  const { revision } = await readRestoreDates(request);
-  const { today } = clockOf(context);
-  return changeEvent(context, async (event, transaction) => {
-    if (event.schedule.parts.length === 0) {
-      throw new CalendarError("CALENDAR_NOT_FOUND");
-    }
-    // Undo is for the last thing that happened. After another change there is no telling what it means.
-    requireRevision(event, revision, today);
-    const schedule = restoreDates(event.schedule, revision);
-    if (schedule === undefined) {
-      throw new CalendarError("CALENDAR_INVALID_REQUEST", { field: "revision" });
-    }
-    return saveRevision(event, schedule, today, transaction);
   });
 }
 
@@ -572,6 +535,4 @@ export function registerRoutes(http: ModuleHttpRouteRegistrar): void {
 
   write("POST", "/events/:eventId/publish", PUBLISH, publishDraft);
   write("POST", "/events/:eventId/cancel", PUBLISH, cancelEvent);
-  write("POST", "/events/:eventId/delete", PUBLISH, deleteEvent);
-  write("POST", "/events/:eventId/restore", PUBLISH, restoreEvent);
 }

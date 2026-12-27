@@ -51,7 +51,6 @@ interface PartRow extends TimeColumns {
   readonly visibility: Visibility;
   readonly details: string;
   readonly cancelled: boolean;
-  readonly deleted_in: number | null;
 }
 
 interface DateRow extends TimeColumns {
@@ -62,7 +61,6 @@ interface DateRow extends TimeColumns {
   readonly visibility: Visibility | null;
   readonly details: string | null;
   readonly cancelled: boolean | null;
-  readonly deleted_in: number | null;
 }
 
 /** `18:30:00`, as PostgreSQL has it, is `18:30`. */
@@ -74,7 +72,6 @@ const readTime = (row: TimeColumns): EventTime => ({
 
 const readPart = (row: PartRow): EventPart => ({
   cancelled: row.cancelled,
-  deletedIn: row.deleted_in,
   details: row.details,
   lastDate: row.last_date,
   name: row.name,
@@ -88,7 +85,6 @@ const readPart = (row: PartRow): EventPart => ({
 const readDate = (row: DateRow): EventDate => ({
   cancelled: row.cancelled,
   date: row.date,
-  deletedIn: row.deleted_in,
   details: row.details,
   name: row.name,
   originalDate: row.original_date,
@@ -216,14 +212,14 @@ export async function loadDrafts(database: Database): Promise<readonly StoredEve
   return rows.map(readEvent);
 }
 
-/** Events with these words in a name or a place, on any date they still have. */
+/** Events with these words in a name or a place, on any of their dates. */
 function matches(search: string | undefined): SQL | undefined {
   if (search === undefined || search === "") {
     return undefined;
   }
   const words = `%${search.replace(/[\\%_]/gu, "\\$&")}%`;
   const inTable = (table: typeof eventParts | typeof eventDates) =>
-    sql`exists (select 1 from ${table} t where t.event_id = ${eventId} and t.deleted_in is null and (t.name ilike ${words} or t.place ilike ${words}))`;
+    sql`exists (select 1 from ${table} t where t.event_id = ${eventId} and (t.name ilike ${words} or t.place ilike ${words}))`;
   return or(inTable(eventParts), inTable(eventDates));
 }
 
@@ -237,28 +233,28 @@ export async function insertDraftEvent(transaction: Database, id: string): Promi
   return inserted.length > 0;
 }
 
-/** Writes an event's schedule and its next revision, in the transaction that locked it. The event is
- * deleted when no date is left. */
+/** Writes a published event's schedule and its next revision, in the transaction that locked it. */
 export async function saveSchedule(
   transaction: Database,
   id: string,
   revision: number,
   schedule: Schedule,
 ): Promise<void> {
-  if (hasOverlap(schedule)) {
-    // Never a caller's doing. Better to refuse the change than to keep an event with a date twice.
-    throw new Error("Two parts of an event overlap.");
-  }
   const days = daysOf(schedule);
+  if (days === undefined || hasOverlap(schedule)) {
+    // Never a caller's doing. Better to refuse the change than to keep an event with a date twice, or
+    // to lose a published one.
+    throw new Error("An event has no dates, or two parts that overlap.");
+  }
   await transaction
     .update(events)
     .set({
-      deletedAt: days === undefined ? sql`now()` : null,
+      firstDay: days.first,
+      lastDay: days.last,
       publishedAt: sql`coalesce(${events.publishedAt}, now())`,
       revision,
-      state: days === undefined ? "deleted" : "published",
+      state: "published",
       updatedAt: sql`now()`,
-      ...(days === undefined ? {} : { firstDay: days.first, lastDay: days.last }),
     })
     .where(eq(events.id, id));
 

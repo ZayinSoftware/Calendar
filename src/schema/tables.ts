@@ -35,9 +35,11 @@ export const events = moduleTable(
   "events",
   {
     id: uuid("id").primaryKey(),
-    /** `draft` until it is first published. A deleted event keeps all its rows. */
+    /** `draft` until it is first published, and `published` for good from then on. Only an event that
+     * was never published can be `deleted` (ADR 0003), and it keeps its draft, so Undo can bring it
+     * back. */
     state: text("state").notNull(),
-    /** Raised by every published change, cancellation, deletion, and restoration. */
+    /** Raised by every published change and cancellation. */
     revision: integer("revision").notNull().default(1),
     /** The first and last day any of its dates touches, so a month is read without working out every
      * event. Both are null before it is published; a null last day alone means it never ends. */
@@ -64,12 +66,16 @@ export const events = moduleTable(
       "calendar_events_deleted_check",
       sql`(${table.state} = 'deleted') = (${table.deletedAt} is not null)`,
     ),
+    check(
+      "calendar_events_published_stays_check",
+      sql`${table.state} <> 'deleted' or ${table.publishedAt} is null`,
+    ),
     check("calendar_events_days_check", sql`${table.lastDay} >= ${table.firstDay}`),
   ],
 );
 
-/** A stretch of an event's dates with one schedule and one set of details. Parts that are not deleted
- * never overlap; whatever writes them checks that under the event's lock (ADR 0001). */
+/** A stretch of an event's dates with one schedule and one set of details. Parts never overlap;
+ * whatever writes them checks that under the event's lock (ADR 0001). */
 export const eventParts = moduleTable(
   "event_parts",
   {
@@ -91,12 +97,11 @@ export const eventParts = moduleTable(
     visibility: text("visibility").notNull(),
     details: text("details").notNull(),
     cancelled: boolean("cancelled").notNull().default(false),
-    /** The event revision that deleted this part, so Undo restores exactly that deletion. */
+    /** Always null since ADR 0003, which says why the column is still here. */
     deletedIn: integer("deleted_in"),
   },
   (table) => [
-    // Live parts have no `deleted_in`, so no two of them start on one date. A deleted part keeps its row
-    // beside a later one.
+    // With `deleted_in` null, no two parts of an event start on one date.
     unique("calendar_event_parts_key")
       .on(table.eventId, table.startDate, table.deletedIn)
       .nullsNotDistinct(),
@@ -137,6 +142,7 @@ export const eventDates = moduleTable(
     details: text("details"),
     /** False restores one date of a cancelled part. */
     cancelled: boolean("cancelled"),
+    /** Always null since ADR 0003, as in `event_parts`. */
     deletedIn: integer("deleted_in"),
   },
   (table) => [

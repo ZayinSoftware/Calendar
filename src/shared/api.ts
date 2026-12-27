@@ -92,14 +92,11 @@ export interface SaveDraft {
 
 export type Scope = "this" | "following" | "all";
 
-/** `POST events/:id/cancel` and `POST events/:id/delete`. An event with one date needs no scope. */
-export interface ChangeDates {
+/** `POST events/:id/cancel`. An event with one date needs no scope. */
+export interface CancelDates {
   readonly revision: number;
   readonly date: IsoDate;
   readonly scope: Scope;
-}
-
-export interface CancelDates extends ChangeDates {
   /** False puts them back. */
   readonly cancelled: boolean;
 }
@@ -114,14 +111,9 @@ export interface PublishDraft {
   readonly loseDates: boolean;
 }
 
-/** `POST events/:id/restore`: undoes the deletion that made this revision. */
-export interface RestoreDates {
-  readonly revision: number;
-}
-
-/** What publishing, cancelling, deleting, and restoring answer. */
+/** What publishing and cancelling answer. */
 export interface Changed {
   readonly revision: number;
-  /** Null when the event has no dates left. */
+  /** As it now looks from the date that was changed. */
   readonly event: EventAnswer | null;
 }

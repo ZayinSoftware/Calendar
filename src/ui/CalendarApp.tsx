@@ -178,27 +178,11 @@ function Pages({ context }: { readonly context: ModuleUiHostContext }): ReactEle
   };
 
   /** Shows that something was done, from whichever page it was done on. */
-  const onActed = ({ action, event }: AskedAction, revision: number) => {
+  const onActed = ({ action, event }: AskedAction) => {
     onChanged();
-    setNotice({
-      title: ACTIONS[action].done,
-      ...(action === "delete"
-        ? {
-            undo: () =>
-              void attempt(async () => {
-                await api.restore(event.id, revision);
-                onChanged();
-              }),
-          }
-        : {}),
-    });
+    setNotice({ title: ACTIONS[action].done });
     if (screen.kind === "event" && screen.id === event.id) {
-      if (action === "delete") {
-        copies.get(event.id)?.finish();
-        goBack();
-      } else {
-        void copies.get(event.id)?.refresh();
-      }
+      void copies.get(event.id)?.refresh();
     }
   };
 
@@ -208,7 +192,10 @@ function Pages({ context }: { readonly context: ModuleUiHostContext }): ReactEle
     if (event.manyDates || action === "cancel") {
       setAsked(wanted);
     } else {
-      void attempt(async () => onActed(wanted, (await perform(api, wanted, "all")).revision));
+      void attempt(async () => {
+        await perform(api, wanted, "all");
+        onActed(wanted);
+      });
     }
   };
 
@@ -321,9 +308,9 @@ function Pages({ context }: { readonly context: ModuleUiHostContext }): ReactEle
             asked={asked}
             onCancel={() => setAsked(undefined)}
             onConfirm={async (scope) => {
-              const { revision } = await perform(api, asked, scope);
+              await perform(api, asked, scope);
               setAsked(undefined);
-              onActed(asked, revision);
+              onActed(asked);
             }}
             today={today ?? asked.event.fields.date}
           />

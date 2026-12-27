@@ -4,8 +4,8 @@ import type { EventAnswer } from "../shared/api.js";
 import type { IsoDate } from "../shared/dates.js";
 import type { CalendarApi } from "./api.js";
 
-/** What can be done to a published event from wherever it is shown. */
-export type EventAction = "bringBack" | "cancel" | "delete";
+/** What can be done to a published event from wherever it is shown. It is never deleted (ADR 0003). */
+export type EventAction = "bringBack" | "cancel";
 
 /** What every page of Calendar shares. */
 export interface Calendar {

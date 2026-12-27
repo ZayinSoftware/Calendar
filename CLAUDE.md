@@ -35,6 +35,8 @@ status and cross-reference corrections; a changed decision gets a new ADR that s
   store one as an exact moment, and never read the server's or the browser's time zone for one.
 - **Drafts stay behind Write.** A route that someone with only Read can call never returns a draft, or
   says that one exists (ADR 0001).
+- **A published event is cancelled, never deleted,** and neither is one of its dates (ADR 0003). Only
+  drafts can be deleted.
 - **The UI belongs inside the host.** Pages are declared in the manifest; no tab strip for them, no
   router, no `window.history`. Colours come from the shared design tokens. No browser-native
   dialogs. Normal user-facing text does not hardcode the product name.

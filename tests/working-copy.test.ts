@@ -232,6 +232,15 @@ describe("two people at one draft", () => {
     expect(await mine.flush()).toBe(true);
     expect(await drafts()).toMatchObject([{ fields: { name: "Evening Prayer" } }]);
   });
+
+  it("find it gone when one of them deleted it while the other was away", async () => {
+    const mine = newCopy();
+    mine.edit({ name: "Prayer" });
+    await mine.flush();
+    await api.discardDraft(mine.id, mine.state().latest?.draft?.version ?? "");
+    await mine.refresh();
+    expect(mine.state().gone).toBe(true);
+  });
 });
 
 describe("changes to a published event", () => {
@@ -265,14 +274,6 @@ describe("changes to a published event", () => {
       draft: { changes: { details: "Bring a friend" } },
       event: { fields: { place: "Gym" }, revision: 3 },
     });
-  });
-
-  it("have nowhere to go once the event is deleted", async () => {
-    const copy = await openPublished();
-    await api.remove(copy.id, { date: "2027-01-06", revision: 2, scope: "all" });
-    copy.edit({ place: "Gym" });
-    expect(await copy.flush()).toBe(false);
-    expect(copy.state().gone).toBe(true);
   });
 });
 
