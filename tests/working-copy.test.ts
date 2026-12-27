@@ -605,6 +605,23 @@ describe("throwing a draft away", () => {
     expect(await drafts()).toEqual([]);
   });
 
+  it("throws away what never got stored, but no draft that came after", async () => {
+    const copy = await openPublished();
+    breaks = "request";
+    copy.edit({ place: "Gym" });
+    await copy.flush();
+    breaks = undefined;
+    // What was typed is stored after all, so there is more to throw away than was asked about.
+    expect(await copy.discard(null)).toBeUndefined();
+    expect(await drafts()).toMatchObject([{ fields: { place: "Gym" } }]);
+
+    const blocked = await openPublished();
+    blocked.edit({ rule: "FREQ=WEEKLY;BYDAY=WE;WKST=SU;UNTIL=20261201" });
+    expect(await blocked.flush()).toBe(false);
+    expect(await blocked.discard(null)).toBe("changes");
+    expect(blocked.state().isDone).toBe(true);
+  });
+
   it("shows the newer one first, when someone else has changed it", async () => {
     const copy = newCopy();
     copy.edit({ name: "Bake Sale" });

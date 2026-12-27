@@ -282,16 +282,16 @@ export class WorkingCopy {
   }
 
   /**
-   * Throws the draft away, or only the version of it that someone was asked about. What went: the whole
-   * event if it was never published, or the changes to it. Undefined when nothing did, because there is
-   * another version by now, or someone published it first.
+   * Throws the draft away, or only the version of it that someone was asked about: null when none was
+   * stored by then. What went: the whole event if it was never published, or the changes to it. Undefined
+   * when nothing did, because there is another version by now, or someone published it first.
    */
-  async discard(version?: string): Promise<"changes" | "event" | undefined> {
+  async discard(asked?: string | null): Promise<"changes" | "event" | undefined> {
     const before = this.#state.latest?.event ?? null;
     await this.flush();
     const { draft = null, event = null } = this.#state.latest ?? {};
     const isPublished = event !== null && event.revision !== before?.revision;
-    const isAnother = version !== undefined && draft?.version !== version;
+    const isAnother = asked !== undefined && (draft?.version ?? null) !== asked;
     if (isAnother || (isPublished && (before === null || draft === null))) {
       return undefined;
     }

@@ -147,6 +147,14 @@ async function comeBack(page: HTMLElement): Promise<void> {
   await settle();
 }
 
+/** Goes to another tab, before which everything is saved. */
+async function leaveTab(page: HTMLElement): Promise<void> {
+  const visibility = vi.spyOn(page.ownerDocument, "visibilityState", "get");
+  visibility.mockReturnValue("hidden");
+  await comeBack(page);
+  visibility.mockRestore();
+}
+
 const CHANGED = "Someone else has just changed this. Look it over first.";
 
 const weekly: EventFields = {
@@ -187,6 +195,19 @@ async function cancel(id: string, date: string, cancelled = true): Promise<numbe
 }
 
 const draftsNow = async () => (await ask<DraftsAnswer>("write", "GET", "drafts")).body.drafts;
+
+/** Someone else saves the changes to an event last, with a place of their own. */
+async function writeElsewhere(id: string): Promise<void> {
+  const [draft] = await draftsNow();
+  const { status } = await ask("write", "PUT", `drafts/${id}`, {
+    changes: { place: "Chapel" },
+    date: "2026-12-30",
+    ready: false,
+    revision: 2,
+    version: draft?.version,
+  });
+  expect(status).toBe(200);
+}
 /** Every date in the weeks of a month, with whether it is on. */
 const datesIn = async (from: string, to: string) =>
   (
@@ -643,14 +664,40 @@ describe("changes to a published event", () => {
     await press(page, /^More$/);
     await press(page, /^Discard changes$/);
     const question = await dialog(page);
-    const [draft] = await draftsNow();
-    await ask("write", "PUT", `drafts/${id}`, {
-      changes: { place: "Chapel" },
-      date: "2026-12-30",
-      ready: false,
-      revision: 2,
-      version: draft?.version,
-    });
+    await writeElsewhere(id);
+    await comeBack(page);
+    await vi.waitFor(() => expect(field(page, "Where").value).toBe("Chapel"));
+
+    await press(question, /Discard changes/);
+    await says(page, "This event has just changed. Look at it again first.");
+    expect(await draftsNow()).toMatchObject([{ fields: { place: "Chapel" } }]);
+  });
+
+  it.each([
+    { before: "an earlier version", hasDraft: true },
+    { before: "nothing", hasDraft: false },
+  ])("can't be thrown away by a question from when $before was stored", async ({ hasDraft }) => {
+    const id = await published();
+    const { page } = await open(`events/${id}/2026-12-30`);
+    if (hasDraft) {
+      await type(page, "Where", "Gym");
+      await says(page, "Saved");
+    }
+    isOffline = true;
+    await type(page, "Details", "Bring a friend.");
+    await press(page, /^More$/);
+    await press(page, /^Discard changes$/);
+    const question = await dialog(page);
+    await says(page, "Not saved");
+
+    // Back online, it is saved while the question is still open, and then someone else writes in it.
+    isOffline = false;
+    await leaveTab(page);
+    await vi.waitFor(async () =>
+      expect(await draftsNow()).toMatchObject([{ fields: { details: "Bring a friend." } }]),
+    );
+    await says(page, "Saved");
+    await writeElsewhere(id);
     await comeBack(page);
     await vi.waitFor(() => expect(field(page, "Where").value).toBe("Chapel"));
 

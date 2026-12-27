@@ -20,7 +20,7 @@ export interface OpenEventProps {
   readonly isNarrow: boolean;
   readonly isNew: boolean;
   readonly onClosed: (copy: WorkingCopy) => void;
-  readonly onDiscard: (copy: WorkingCopy, version?: string) => Promise<void>;
+  readonly onDiscard: (copy: WorkingCopy, version?: string | null) => Promise<void>;
   readonly onOpened: (copy: WorkingCopy) => void;
   readonly onPublished: (copy: WorkingCopy) => void;
   /** The work already in hand: a new event, or one that is not all stored yet. */
