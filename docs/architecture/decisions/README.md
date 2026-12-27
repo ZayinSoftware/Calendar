@@ -11,5 +11,6 @@ never restated here.
 
 ## Index
 
-- [0001: An event is one record, made of parts, single dates, and one draft](0001-events-parts-dates-and-drafts.md) — Accepted
+- [0001: An event is one record, made of parts, single dates, and one draft](0001-events-parts-dates-and-drafts.md) — Accepted; deleting published events superseded by 0003
 - [0002: Events keep the church's own clock time, and repeats are worked out when read](0002-church-time-and-repeats.md) — Accepted
+- [0003: A published event is cancelled, never deleted](0003-a-published-event-is-cancelled-not-deleted.md) — Accepted

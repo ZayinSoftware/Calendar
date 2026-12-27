@@ -4,5 +4,11 @@
     "noEmit": true,
     "types": []
   },
-  "include": ["src/module-styles.d.ts", "src/version.ts", "src/ui/**/*.tsx", "src/ui/**/*.ts"]
+  "include": [
+    "src/module-styles.d.ts",
+    "src/version.ts",
+    "src/shared/**/*.ts",
+    "src/ui/**/*.tsx",
+    "src/ui/**/*.ts"
+  ]
 }

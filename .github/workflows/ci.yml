@@ -38,6 +38,21 @@ jobs:
     name: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    services:
+      # The PostgreSQL image Ekklesia itself runs (its deploy/compose.yaml), for the tests that need two
+      # connections at once. It lives for this job, holds only what the tests make up, and is reachable
+      # only from this runner, so it takes no password.
+      postgres:
+        image: postgres:18.4-alpine3.24@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready --username postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
     steps:
       - name: Check out repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -64,6 +79,8 @@ jobs:
         run: pnpm typecheck
 
       - name: Test
+        env:
+          CALENDAR_TEST_POSTGRES: postgres://postgres@127.0.0.1:5432/postgres
         run: pnpm test
 
       - name: Build the server and the browser artifacts

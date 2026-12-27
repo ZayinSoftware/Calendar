@@ -7,6 +7,12 @@
       "destructive": {
         "mode": "none"
       }
+    },
+    {
+      "tag": "0001_published_events_stay",
+      "destructive": {
+        "mode": "none"
+      }
     }
   ]
 }
