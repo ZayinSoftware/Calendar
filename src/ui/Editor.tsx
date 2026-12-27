@@ -90,7 +90,7 @@ export function Editor(props: {
   const name = useRef<HTMLInputElement>(null);
   const publishing = usePublishing(copy, today, props.onPublished);
   // Someone has to choose first.
-  const isWaiting = state.newer !== null || (latest !== null && isDateGone(latest));
+  const isWaiting = state.newer !== null || isDateGone(state);
   const [isDiscarding, setIsDiscarding] = useState(false);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, for an event with nothing in it yet.
@@ -388,11 +388,10 @@ function Notices(props: {
   }
   const draft = latest?.draft ?? null;
   const event = latest?.event ?? null;
-  if (latest !== null && isDateGone(latest) && draft?.fromDate != null && event !== null) {
+  if (isDateGone(state) && state.date !== null && event !== null) {
     return (
       <InlineNotice tone="warning">
-        These changes were for {shortDate(draft.fromDate, today)}, which isn't on the calendar any
-        more.
+        These changes were for {shortDate(state.date, today)}, which isn't on the calendar any more.
         <span className="calendar-choices">
           <Button
             onClick={() => {
