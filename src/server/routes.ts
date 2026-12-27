@@ -378,7 +378,10 @@ function changedDraft(event: StoredEvent, save: SaveDraft): StoredDraft | null {
   }
   const changes = realChanges(shown, save.changes);
   const next = withChanges(shown.fields, shown.originalDate, changes);
-  requireRepeat(shown.fields, shown.originalDate, next);
+  if (date === shown.originalDate) {
+    // One chosen for a date that is gone, the 13th of every month say, need not fit the date shown.
+    requireRepeat(shown.fields, date, next);
+  }
   requireNameWhenReady(next, ready);
   return Object.keys(changes).length === 0
     ? null

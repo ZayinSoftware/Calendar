@@ -386,6 +386,23 @@ describe("changing a published event", () => {
     ]);
   });
 
+  it("keeps a repeat that was chosen for a date that is gone, and checks it against the next one", async () => {
+    const { id } = await published();
+    const open = (await ask<DraftAnswer>("write", "GET", `drafts/${id}?date=2027-01-13`)).body;
+    const ended = { rule: `${WEDNESDAYS};UNTIL=20270106` };
+    await publish((await change(id, "2026-12-30", ended)).body);
+
+    const monthly = { rule: "FREQ=MONTHLY;BYMONTHDAY=13" };
+    const opened = { revision: open.event?.revision, version: null };
+    const { body } = await change(id, "2027-01-13", monthly, opened);
+    expect(body.draft).toMatchObject({ changes: monthly, fromDate: "2027-01-13" });
+    expect((await publish(body)).body.code).toBe("CALENDAR_DATE_GONE");
+    expect(await change(id, "2027-01-06", monthly)).toMatchObject({
+      body: { code: "CALENDAR_INVALID_REQUEST", field: "rule" },
+      status: 400,
+    });
+  });
+
   it("cannot be made for a date the event never had", async () => {
     const { id } = await published();
     expect(await change(id, "2027-01-14", { place: "Gym" })).toMatchObject({
