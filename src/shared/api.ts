@@ -49,6 +49,10 @@ export interface Draft {
   readonly ready: boolean;
   /** Every field of a new event, or only the changed fields of a published one. */
   readonly changes: EventChanges;
+  /** The original date these changes were made for. Null for a new event. When the event has lost that
+   * date, `event` shows the nearest one, and the draft has to be saved for a date that is there before
+   * it can be published. */
+  readonly fromDate: IsoDate | null;
   /** The event's revision when these changes were last looked at. Null for a new event. */
   readonly fromRevision: number | null;
 }
@@ -101,7 +105,8 @@ export interface CancelDates {
   readonly cancelled: boolean;
 }
 
-/** `POST events/:id/publish`. A new event needs only its draft's version. */
+/** `POST events/:id/publish`. A new event needs only its draft's version. For changes, `date` is the
+ * draft's own `fromDate`. */
 export interface PublishDraft {
   readonly version: string;
   readonly revision: number | null;

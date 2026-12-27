@@ -13,7 +13,7 @@ import type {
   SaveDraft,
   ShownOccurrence,
 } from "../shared/api.js";
-import type { IsoDate } from "../shared/dates.js";
+import { addDays, type IsoDate } from "../shared/dates.js";
 import {
   changesBetween,
   compareOccurrences,
@@ -142,15 +142,8 @@ function viewEvent(event: StoredEvent, date: IsoDate): EventAnswer | null {
  * date its changes were made from. */
 function viewDraft(event: StoredEvent, date: IsoDate): DraftAnswer {
   const { draft, id, state } = event;
-  if (draft === null) {
-    return { draft, event: state === "published" ? viewEvent(event, date) : null, id };
-  }
-  const { fromDate, ...shown } = draft;
-  return {
-    draft: shown,
-    event: state === "published" ? viewEvent(event, fromDate ?? date) : null,
-    id,
-  };
+  const from = draft?.fromDate ?? date;
+  return { draft, event: state === "published" ? viewEvent(event, from) : null, id };
 }
 
 /** Text as it is published, without the spaces left around it. */
@@ -193,11 +186,14 @@ async function readEvents(request: Request, context: Context): Promise<EventsAns
   const search = readSearch(query.search);
   const clock = clockOf(context);
   const church = churchOf(clock);
+  // An event that starts at a time the spring change skips ends up to that much later than its clock
+  // times say (ADR 0002), so one that was to end yesterday may still be going on.
+  const yesterday = addDays(clock.today, -1);
   const upcoming = ({ schedule }: StoredEvent) =>
-    nextOccurrence(schedule, clock.today, (occurrence) => !clock.isOver(occurrence));
+    nextOccurrence(schedule, yesterday, (occurrence) => !clock.isOver(occurrence));
 
   if (query.list === "upcoming" && query.after === undefined) {
-    const found = await loadBetween(databaseOf(context), clock.today, undefined, search);
+    const found = await loadBetween(databaseOf(context), yesterday, undefined, search);
     const events = found
       .flatMap((event) => {
         const occurrence = upcoming(event);
@@ -279,7 +275,13 @@ async function createDraft(request: Request, context: Context): Promise<DraftAns
   const { fields, id } = await readNewDraft(request);
   lastDateFor(fields);
   const { today } = clockOf(context);
-  const draft = { changes: fields, fromRevision: null, ready: false, version: randomUUID() };
+  const draft = {
+    changes: fields,
+    fromDate: null,
+    fromRevision: null,
+    ready: false,
+    version: randomUUID(),
+  };
   return databaseOf(context).transaction(async (transaction) => {
     if (!(await insertDraftEvent(transaction, id))) {
       // The page chose this id and is asking again, because it never heard the first answer.
@@ -288,7 +290,7 @@ async function createDraft(request: Request, context: Context): Promise<DraftAns
         ? new CalendarError("CALENDAR_NOT_FOUND")
         : new CalendarError("CALENDAR_DRAFT_CHANGED", { current: viewDraft(event, today) });
     }
-    await saveDraft(transaction, id, { ...draft, fromDate: null });
+    await saveDraft(transaction, id, draft);
     return { draft, event: null, id };
   });
 }
@@ -357,7 +359,13 @@ function newDraft({ changes, ready }: SaveDraft): StoredDraft {
 function changedDraft(event: StoredEvent, save: SaveDraft): StoredDraft | null {
   const { date, ready, revision } = save;
   const shown = date === null ? null : viewEvent(event, date);
-  if (shown === null || revision === null || revision > event.revision) {
+  if (date === null || shown === null || revision === null || revision > event.revision) {
+    throw new CalendarError("CALENDAR_INVALID_REQUEST", { field: "date" });
+  }
+  // A date the event has lost since it was opened stays the draft's own, so that its changes never land
+  // on a date nobody chose. Any other date has to be one the event has.
+  const wasThere = revision < event.revision || date === event.draft?.fromDate;
+  if (date !== shown.originalDate && !wasThere) {
     throw new CalendarError("CALENDAR_INVALID_REQUEST", { field: "date" });
   }
   const { fields, originalDate } = shown;
@@ -370,7 +378,7 @@ function changedDraft(event: StoredEvent, save: SaveDraft): StoredDraft | null {
     ? null
     : {
         changes,
-        fromDate: originalDate,
+        fromDate: date,
         fromRevision: revision,
         ready,
         version: randomUUID(),
@@ -465,13 +473,14 @@ function publishChanges(
   changes: EventChanges,
   { date, loseDates, revision, scope }: PublishDraft,
 ): Published {
-  if (date === null) {
+  // Changes are only ever published to the date they were made for.
+  if (date === null || date !== event.draft?.fromDate) {
     throw new CalendarError("CALENDAR_INVALID_REQUEST", { field: "date" });
   }
   requireRevision(event, revision, date);
   const shown = fieldsOn(event.schedule, date);
   if (shown === undefined) {
-    throw new CalendarError("CALENDAR_INVALID_REQUEST", { field: "date" });
+    throw new CalendarError("CALENDAR_DATE_GONE", { current: viewDraft(event, date) });
   }
   requireRepeat(shown, date, withChanges(shown, date, changes));
   const all = hasManyDates(event.schedule) ? scope : "all";
