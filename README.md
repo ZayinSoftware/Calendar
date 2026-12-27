@@ -22,9 +22,10 @@ Calendar is being built one pull request at a time. What is here now:
 - the four tables;
 - three [decision records](docs/architecture/decisions/README.md): how an event is kept, how church time
   and repeats work, and why a published event is cancelled and never deleted;
-- the dates engine, and every route the pages need.
+- the dates engine, and every route the pages need;
+- the month, an event's details, and the Events page.
 
-The pages are still empty.
+Nothing can be written from the pages yet: the editor comes next.
 
 ## What it declares
 
@@ -40,7 +41,9 @@ Each includes the one before.
 | --- | --- |
 | `timezone` | the church's time zone, as an IANA name such as `America/Chicago` |
 
-Its Dashboard pages are **Month**, which Calendar opens on, and **Events**.
+Its Dashboard pages are **Month**, which Calendar opens on, and **Events**. The page address holds no month
+yet ([Ekklesia #340](https://github.com/ZayinSoftware/Ekklesia/issues/340)), so the browser tab remembers
+the one someone was looking at.
 
 ## Routes
 
@@ -49,7 +52,7 @@ request and answer.
 
 | Route | Permission | What it does |
 | --- | --- | --- |
-| `GET /occurrences?from=&to=` | read | every date in a range of up to 62 days, for the month |
+| `GET /occurrences?from=&to=` | read | every date in a range of up to 62 days, or in the month it is now |
 | `GET /events?list=&search=&after=` | read | events coming up, or past ones a page at a time |
 | `GET /events/:eventId?date=` | read | one event, on one of its dates |
 | `GET /drafts`, `POST /drafts` | write | every draft; a new event |
