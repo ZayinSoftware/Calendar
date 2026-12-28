@@ -1,0 +1,134 @@
+{
+  "assets": [
+    {
+      "name": "calendar-0.1.0-any.tar.gz",
+      "sha256": "533d87051421d4bd9bc88e5d3fab881db3a22f3e187f595bb8e0d57bf945ea15",
+      "size": 337991
+    },
+    {
+      "name": "calendar-0.1.0-any.tar.gz.sha256",
+      "sha256": "cfdda413239a5fb941bf8d3a676fdfa73fe4352c56f8b7b93a2c0955290354bf",
+      "size": 92
+    }
+  ],
+  "base": "59562733c9045e70f6f8c7ccdd8bb4e3f44c1bcc",
+  "branch": "release/v0.1.0",
+  "commit": "8e41f46ea3b7967d2077e96866630c2e6c50d062",
+  "main": {
+    "ci": {
+      "checkedCommit": "59562733c9045e70f6f8c7ccdd8bb4e3f44c1bcc",
+      "checks": [
+        {
+          "checkRunId": 161487923503,
+          "conclusion": "success",
+          "event": "push",
+          "headSha": "59562733c9045e70f6f8c7ccdd8bb4e3f44c1bcc",
+          "name": "integration",
+          "workflowRunId": 52221217187
+        },
+        {
+          "checkRunId": 161487795994,
+          "conclusion": "success",
+          "event": "push",
+          "headSha": "59562733c9045e70f6f8c7ccdd8bb4e3f44c1bcc",
+          "name": "package",
+          "workflowRunId": 52221217187
+        },
+        {
+          "checkRunId": 161487342798,
+          "conclusion": "success",
+          "event": "push",
+          "headSha": "59562733c9045e70f6f8c7ccdd8bb4e3f44c1bcc",
+          "name": "verify",
+          "workflowRunId": 52221217187
+        }
+      ],
+      "commit": "59562733c9045e70f6f8c7ccdd8bb4e3f44c1bcc",
+      "kind": "push"
+    },
+    "rules": [
+      {
+        "ruleset_id": 30585751,
+        "ruleset_source": "ZayinSoftware/Calendar",
+        "ruleset_source_type": "Repository",
+        "type": "deletion"
+      },
+      {
+        "ruleset_id": 30585751,
+        "ruleset_source": "ZayinSoftware/Calendar",
+        "ruleset_source_type": "Repository",
+        "type": "non_fast_forward"
+      },
+      {
+        "parameters": {
+          "allowed_merge_methods": [
+            "merge",
+            "squash",
+            "rebase"
+          ],
+          "dismiss_stale_reviews_on_push": true,
+          "dismissal_restriction": {
+            "allowed_actors": [],
+            "enabled": false
+          },
+          "require_code_owner_review": true,
+          "require_extra_approval_for_unattributed_changes": true,
+          "require_last_push_approval": true,
+          "required_approving_review_count": 1,
+          "required_review_thread_resolution": false,
+          "required_reviewers": []
+        },
+        "ruleset_id": 30585751,
+        "ruleset_source": "ZayinSoftware/Calendar",
+        "ruleset_source_type": "Repository",
+        "type": "pull_request"
+      },
+      {
+        "parameters": {
+          "do_not_enforce_on_create": false,
+          "required_status_checks": [
+            {
+              "context": "verify",
+              "integration_id": 15368
+            },
+            {
+              "context": "package",
+              "integration_id": 15368
+            },
+            {
+              "context": "integration",
+              "integration_id": 15368
+            }
+          ],
+          "strict_required_status_checks_policy": false
+        },
+        "ruleset_id": 30585751,
+        "ruleset_source": "ZayinSoftware/Calendar",
+        "ruleset_source_type": "Repository",
+        "type": "required_status_checks"
+      },
+      {
+        "parameters": {
+          "check_response_timeout_minutes": 90,
+          "grouping_strategy": "ALLGREEN",
+          "max_entries_to_build": 2,
+          "max_entries_to_merge": 1,
+          "merge_method": "MERGE",
+          "min_entries_to_merge": 1,
+          "min_entries_to_merge_wait_minutes": 5
+        },
+        "ruleset_id": 30585751,
+        "ruleset_source": "ZayinSoftware/Calendar",
+        "ruleset_source_type": "Repository",
+        "type": "merge_queue"
+      }
+    ]
+  },
+  "packages": [],
+  "prerelease": true,
+  "releaseManifest": 1,
+  "repository": "ZayinSoftware/Calendar",
+  "tag": "v0.1.0",
+  "version": "0.1.0",
+  "workflowRun": "52307926724"
+}
