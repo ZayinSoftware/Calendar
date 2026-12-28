@@ -95,6 +95,11 @@ jobs:
           CALENDAR_TEST_POSTGRES: postgres://postgres@127.0.0.1:5432/postgres
         run: pnpm test
 
+      # release.yml is Ekklesia's file, and its `pnpm verify` has no database server. A test that can't
+      # do without one would stop every release, so it stops the pull request that adds it instead.
+      - name: Test as a release does, without a database server
+        run: pnpm test
+
       - name: Build the server and the browser artifacts
         run: pnpm build
 

@@ -116,6 +116,18 @@ describe("releasing", () => {
     expect(ci).toContain(`cmp ${tool}/fetch-platform.sh ci/fetch-platform.sh`);
   });
 
+  // `tests/two-writers.test.ts` is skipped where no server is named, so CI has to name one. A release run
+  // has none: a test that insists on one passes here and then stops every release.
+  it("runs every test in CI with a database server, and again without one, as a release does", async () => {
+    const ci = await readText(".github/workflows/ci.yml");
+    const runs = ci.split(/^ {6}- name: /mu).filter((step) => /^ {8}run: pnpm test$/mu.test(step));
+    expect(runs.map((step) => step.includes("CALENDAR_TEST_POSTGRES: postgres://"))).toEqual([
+      true,
+      false,
+    ]);
+    expect(await readText(".github/workflows/release.yml")).not.toContain("CALENDAR_TEST_POSTGRES");
+  });
+
   it("names who may release, and gives what decides a release a code owner", async () => {
     const maintainers = (await readText(".github/release-maintainers.txt"))
       .split("\n")

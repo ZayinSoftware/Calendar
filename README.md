@@ -1,7 +1,7 @@
 # Calendar
 
 > [!WARNING]
-> **Calendar is a pre-release module for Ekklesia, under active development.** It has no release yet. Do not install it for real use.
+> **Calendar is a pre-release module for Ekklesia, under active development.** Do not install it for real use.
 >
 > **Security issues:** please report them privately; see [SECURITY.md](SECURITY.md). Do not open public issues for vulnerabilities.
 
@@ -85,8 +85,9 @@ CI runs exactly these, from a clean checkout, as two checks: `verify` and `packa
 `integration`, uses the package that `package` built.
 
 PGlite has one connection, so it cannot show what happens when two people save at once.
-`tests/two-writers.test.ts` does, on a PostgreSQL server. CI always has one; locally, those tests are
-skipped unless you name a server you can create databases on:
+`tests/two-writers.test.ts` does, on a PostgreSQL server. CI has one. A release run has none, but starts
+only from a commit that passed CI. Locally, those tests are skipped unless you name a server you can
+create databases on:
 
 ```bash
 CALENDAR_TEST_POSTGRES=postgres://postgres@127.0.0.1:5432/postgres pnpm test
@@ -122,10 +123,10 @@ new module trips over. Ekklesia refuses a package whose files disagree about its
 
 ## Releasing
 
-Nothing has been released yet. **Actions → Release module → Run workflow** makes a whole release, started
-by someone listed in `.github/release-maintainers.txt`: it writes the version, runs `pnpm verify`, builds
-the package once, installs it into Ekklesia, and publishes it with everything an installer checks.
-**Dry run** rehearses that and publishes nothing. Ekklesia's
+**Actions → Release module → Run workflow** makes a whole release, started by someone listed in
+`.github/release-maintainers.txt`: it writes the version, runs `pnpm verify`, builds the package once,
+installs it into Ekklesia, and publishes it with everything an installer checks. **Dry run** rehearses
+that and publishes nothing. Ekklesia's
 [guide to releasing a module](https://github.com/ZayinSoftware/Ekklesia/blob/main/docs/module-development/releasing.md)
 says what each step does, which settings this repository needs first, and what to do when a run fails.
 

@@ -8,14 +8,11 @@ import { randomNumbers } from "./support/random.js";
 
 /**
  * Two people changing one event at the same moment (ADR 0001), on a PostgreSQL server that really runs
- * their transactions side by side. CI always has one. Anywhere else, name one to run these:
+ * their transactions side by side. CI names one (tests/identity.test.ts). A release run has none, and needs
+ * none: it starts only from a commit that passed CI. Anywhere else, name one to run these:
  * `CALENDAR_TEST_POSTGRES=postgres://postgres@127.0.0.1:5432/postgres pnpm test`.
  */
 const server = process.env.CALENDAR_TEST_POSTGRES;
-
-it.runIf(process.env.CI)("has a PostgreSQL server in CI", () => {
-  expect(server).toBeDefined();
-});
 
 const youthNight: EventFields = {
   date: "2026-12-30",
