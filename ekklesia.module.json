@@ -3,10 +3,10 @@
   "id": "calendar",
   "name": "Calendar",
   "description": "Plan events, once or repeating, and choose who sees them.",
-  "version": "0.1.0",
+  "version": "0.0.0-development",
   "compatibility": {
-    "platform": ">=0.2.12 <0.3.0",
-    "moduleSdk": ">=0.2.6 <0.3.0"
+    "platform": ">=0.2.13 <0.3.0",
+    "moduleSdk": ">=0.2.13 <0.3.0"
   },
   "database": {
     "abi": 1
