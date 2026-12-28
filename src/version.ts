@@ -6,4 +6,4 @@
  * `ekklesia.module.json`, and `tests/identity.test.ts` fails when they differ. On `main` all three state
  * `0.0.0-development`: only the release workflow writes a released version, into its release commit.
  */
-export const MODULE_VERSION = "0.0.0-development";
+export const MODULE_VERSION = "0.1.0";
