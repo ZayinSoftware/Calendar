@@ -48,8 +48,29 @@ status and cross-reference corrections; a changed decision gets a new ADR that s
 
 - One branch per pull request, from an up-to-date `main`. Do not push to `main`, and do not create or
   push a release tag.
-- `main` merges only through its merge queue, after the maintainer's approval. Agents do not merge, do
-  not add a pull request to the queue, and do not turn on auto-merge.
+- `main` merges only through its merge queue, and only the maintainer approves. An agent adds a pull
+  request to the queue, through the automation account only, when all of this holds:
+  - the ruleset of `main` requires the merge queue, and that rule is active;
+  - the maintainer approved the latest commit, and every required check passed on that commit;
+  - the maintainer has not asked to hold it: no `hold` label, and no such request in the pull request or
+    the project;
+  - the overlap review below found nothing unresolved;
+  - its base is `main`, and every pull request it depends on has merged;
+  - the independent reviewer has no "Changes requested" review outstanding on that commit, unless the
+    maintainer has answered it. The author's own reply does not count.
+
+  Where the maintainer has set an order, queue in that order. GitHub does the merge: an agent never
+  merges, never bypasses a rule, and never moves a pull request to the front of the queue. The
+  independent reviewer's account stays read-only and queues nothing.
+- Independent tasks may run at the same time; dependencies decide the order. Work each pull request in
+  its own Git worktree and branch, and coordinate changes to shared files, migrations, and CI
+  workflows with any other branch that makes them.
+- Before a pull request enters the queue, fetch `main` and review its overlaps with everything merged
+  since the branch last took `main`, and with every pull request ahead of it in the queue. Where they
+  overlap, wait for the other to merge, bring `main` into the branch, and resolve and review them.
+  Otherwise leave the branch as it is: the queue tests it on the current `main`, and a push would cancel
+  the maintainer's approval.
+- The module is developed, versioned, and released on its own, against published Ekklesia packages only.
 - A change that needs a platform contract change is two pull requests: Ekklesia first, then here.
   Do not copy platform logic in to avoid that.
 - Something wrong that is outside the task gets an issue in the repository it belongs to, with the
@@ -63,6 +84,7 @@ status and cross-reference corrections; a changed decision gets a new ADR that s
 pnpm install --frozen-lockfile
 pnpm verify
 pnpm package                # needs a commit; writes build/module-package/
+bash ci/fetch-platform.sh && bash ci/integration.sh     # needs Docker and the package
 ```
 
 `tests/support/database.ts` gives a test a real, empty PostgreSQL with this module's migrations: inside
@@ -71,4 +93,5 @@ once. Whatever changes a schedule or a draft is also tested in `tests/two-writer
 only where `CALENDAR_TEST_POSTGRES` names a server, as CI does: run it there before relying on a change
 to locking. `src/server/changes.ts` is checked against a plain list of dates with random changes; extend
 that check with any new kind of change. A passing unit test is not evidence that a browser behaviour
-works. This repository has no integration job yet; `README.md` says what to add before relying on one.
+works. `ci/calendar-in-ekklesia.mjs` runs in a real browser inside a real Ekklesia: add to it what only
+that can show, and keep it short, because it runs five times.

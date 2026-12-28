@@ -2,7 +2,7 @@
   "manifestVersion": 10,
   "id": "calendar",
   "name": "Calendar",
-  "description": "A church's calendar: one-time and repeating events, public or internal.",
+  "description": "Plan events, once or repeating, and choose who sees them.",
   "version": "0.1.0",
   "compatibility": {
     "platform": ">=0.2.12 <0.3.0",

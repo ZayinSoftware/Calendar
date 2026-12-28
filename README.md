@@ -24,9 +24,8 @@ Calendar is being built one pull request at a time. What is here now:
   and repeats work, and why a published event is cancelled and never deleted;
 - the dates engine, and every route the pages need;
 - the month, an event's details, and the Events page;
-- the editor, which saves as you type, with publishing, cancelling, and deleting drafts with Undo.
-
-It has not run in a real Ekklesia yet: that comes next.
+- the editor, which saves as you type, with publishing, cancelling, and deleting drafts with Undo;
+- a run of the real package inside a real Ekklesia, on every pull request.
 
 ## What it declares
 
@@ -82,7 +81,8 @@ pnpm verify      # all five, in that order
 pnpm package     # after a commit: the Module Package and its checksum, in build/module-package/
 ```
 
-CI runs exactly these, from a clean checkout, as two checks: `verify` and `package`.
+CI runs exactly these, from a clean checkout, as two checks: `verify` and `package`. A third,
+`integration`, uses the package that `package` built.
 
 PGlite has one connection, so it cannot show what happens when two people save at once.
 `tests/two-writers.test.ts` does, on a PostgreSQL server. CI always has one; locally, those tests are
@@ -94,6 +94,24 @@ CALENDAR_TEST_POSTGRES=postgres://postgres@127.0.0.1:5432/postgres pnpm test
 
 Each run makes its own database there and drops it afterwards.
 
+## Calendar inside Ekklesia
+
+```bash
+pnpm package
+bash ci/fetch-platform.sh
+bash ci/integration.sh        # needs Docker; about 15 minutes
+```
+
+This installs the real package into the Ekklesia release `ci/platform.env` names, the oldest one the
+manifest admits, and runs that release's own deployment test on it. The test applies the migrations,
+opens Calendar in a real browser, restarts the server, recreates its containers, and disables, enables,
+removes, and reinstalls Calendar.
+
+That test doesn't look at what a module keeps, so `ci/calendar-in-ekklesia.mjs` does. The first time it
+makes a repeating event with the keyboard alone, publishes it, and cancels its first date. After each of
+those steps the event must still be there, with the same dates. It also opens Calendar at a phone's size
+in dark colours.
+
 ## Rules the host enforces
 
 The [module development guide](https://github.com/ZayinSoftware/Ekklesia/blob/main/docs/module-development/README.md)
@@ -104,8 +122,6 @@ new module trips over. Ekklesia refuses a package whose files disagree about its
 
 ## What is not here yet
 
-- **An integration job.** The tests run every route against PostgreSQL, but nothing here yet runs
-  Calendar inside Ekklesia, or in a browser. Signage's `ci/integration.sh` is the worked example.
 - **A release workflow.** Signage's `Release Signage` workflow is the worked example.
 
 ## License

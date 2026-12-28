@@ -297,6 +297,26 @@ describe("a new event", () => {
     expect(await draftsNow()).toMatchObject([{ id }]);
   });
 
+  it("keeps a place for the keyboard when what it was on is gone", async () => {
+    await drafted({ name: "Carols", rule: null });
+    const { page } = await open("");
+    const chip = await vi.waitFor(() => button(page, /Carols/));
+    chip.focus();
+    chip.click();
+    await vi.waitFor(() => button(page, /^More$/));
+    await press(page, /^More$/);
+    await press(page, /^Delete draft$/);
+    await says(page, "Draft deleted");
+    const focused = () => (page.getRootNode() as ShadowRoot).activeElement;
+    await vi.waitFor(() => expect(focused()?.tagName).toBe("H1"));
+
+    const undo = button(page, /^Undo$/);
+    undo.focus();
+    undo.click();
+    await vi.waitFor(() => button(page, /Carols/));
+    expect(focused()?.tagName).toBe("H1");
+  });
+
   it("is said to be gone when someone deleted it before it could be published", async () => {
     const { draft, id } = await drafted({ name: "Bake Sale", rule: null });
     const { page } = await open(`events/${id}`);

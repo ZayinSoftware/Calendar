@@ -38,6 +38,7 @@ import { nameOf } from "./marks.js";
 import { OpenEvent } from "./OpenEvent.js";
 import { recallMonth, rememberMonth } from "./remembered-month.js";
 import { type Notice, Toaster } from "./Toaster.js";
+import { useKeptFocus } from "./use-kept-focus.js";
 import { useLoaded } from "./use-loaded.js";
 import { monthTitle } from "./words.js";
 import { newFields, WorkingCopy } from "./working-copy.js";
@@ -148,6 +149,7 @@ function Pages({ context }: { readonly context: ModuleUiHostContext }): ReactEle
 
   const page = useRef<HTMLDivElement>(null);
   const isNarrow = useIsNarrow(page);
+  useKeptFocus(page);
   const [month, setMonth] = useState<Month | undefined>(recallMonth);
   const goToMonth = useCallback((next: Month | undefined) => {
     rememberMonth(next);
