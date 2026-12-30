@@ -126,7 +126,8 @@ new module trips over. Ekklesia refuses a package whose files disagree about its
 **Actions → Release module → Run workflow** makes a whole release, started by someone listed in
 `.github/release-maintainers.txt`: it writes the version, runs `pnpm verify`, builds the package once,
 installs it into Ekklesia, and publishes it with everything an installer checks. **Dry run** rehearses
-that and publishes nothing. Ekklesia's
+that and publishes nothing. A real run asks the maintainer once, after every check has passed and before
+it makes anything; its summary shows what is approved, title and notes included. Ekklesia's
 [guide to releasing a module](https://github.com/ZayinSoftware/Ekklesia/blob/main/docs/module-development/releasing.md)
 says what each step does, which settings this repository needs first, and what to do when a run fails.
 
