@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { moduleTablePrefix } from "@ekklesia/module-database";
 import { parseModuleManifest, parseModuleMigrationPolicy } from "@ekklesia/module-sdk";
 import { describe, expect, it } from "vitest";
@@ -114,6 +114,20 @@ describe("releasing", () => {
     const tool = "build/release-tool/scripts/module-release";
     expect(ci).toContain(`cmp ${tool}/release.yml .github/workflows/release.yml`);
     expect(ci).toContain(`cmp ${tool}/fetch-platform.sh ci/fetch-platform.sh`);
+  });
+
+  // The environment that holds the release App's key asks nobody, so any other workflow that named it
+  // would be given the key.
+  it("names the key's environment in the release workflow only, and checks that in CI", async () => {
+    const directory = ".github/workflows";
+    const naming: string[] = [];
+    for (const file of await readdir(new URL(`../${directory}`, import.meta.url))) {
+      if ((await readText(`${directory}/${file}`)).includes("release-app")) naming.push(file);
+    }
+    expect(naming).toEqual(["release.yml"]);
+    expect(await readText(`${directory}/ci.yml`)).toContain(
+      `test "$(grep -rl 'release-[a]pp' ${directory})" = ${directory}/release.yml`,
+    );
   });
 
   // `tests/two-writers.test.ts` is skipped where no server is named, so CI has to name one. A release run

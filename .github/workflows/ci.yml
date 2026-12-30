@@ -84,6 +84,11 @@ jobs:
           cmp build/release-tool/scripts/module-release/release.yml .github/workflows/release.yml
           cmp build/release-tool/scripts/module-release/fetch-platform.sh ci/fetch-platform.sh
 
+      # A job on main that names the environment holding the release App's key is given that key, and
+      # nobody is asked. Only release.yml may name it. The brackets keep this line from finding itself.
+      - name: Check that only the release workflow names the key's environment
+        run: test "$(grep -rl 'release-[a]pp' .github/workflows)" = .github/workflows/release.yml
+
       - name: Lint
         run: pnpm lint
 
